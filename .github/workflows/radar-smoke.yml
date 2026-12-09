@@ -35,7 +35,7 @@ jobs:
           cat /tmp/radar-server.log
           exit 1
       - name: Validate market cache and upstream requests
-        run: node --test scripts/market-data-test.mjs scripts/upstream-cache-test.mjs
+        run: node --test scripts/market-data-test.mjs scripts/upstream-cache-test.mjs scripts/cloudflare-worker-test.mjs
       - name: Run core browser smoke
         run: node scripts/smoke-test.mjs
       - name: Validate workspaces, exports and provider failures

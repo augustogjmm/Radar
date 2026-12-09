@@ -1018,7 +1018,7 @@ async function loadUsCurve(){
  return pts.sort((a,b)=>a.x-b.x);
 }
 async function loadArCurve(){
- try{const j=await fetchJsonTimeout('/api/fixed-income/curve',30000);const rows=(j?.bonds||[]).filter(b=>dashValid(b.tir)&&dashValid(b.duration)&&Number(b.tir)>0&&Number(b.duration)>0).map(b=>({label:String(b.ticker||'').toUpperCase(),x:Number(b.duration),y:Number(b.tir),paridad:dashNum(b.paridad)})).filter(x=>/^(AL|GD|AE)/.test(x.label)).sort((a,b)=>a.x-b.x);const out=[],seen=new Set();for(const x of rows){if(x.label&&!seen.has(x.label)){seen.add(x.label);out.push(x)}}return out.slice(0,12)}catch(e){console.warn('AR curve lite',e);return[]}
+ try{const j=await fetchJsonTimeout('/api/fixed-income/curve',30000);const rows=(j?.bonds||[]).filter(b=>dashValid(b.tir)&&dashValid(b.duration)&&Number(b.duration)>0).map(b=>({label:String(b.ticker||'').toUpperCase(),x:Number(b.duration),y:Number(b.tir),paridad:dashNum(b.paridad)})).filter(x=>/^(AL|GD|AE|AN)/.test(x.label)).sort((a,b)=>a.x-b.x);const out=[],seen=new Set();for(const x of rows){if(x.label&&!seen.has(x.label)){seen.add(x.label);out.push(x)}}return out.slice(0,12)}catch(e){console.warn('AR curve lite',e);return[]}
 }
 function renderCurves(){
  const us=marketIntel.usCurve||[],ar=marketIntel.arCurve||[];$('usCurveChart').innerHTML=curveSvg(us,'#9fb5c5');$('arCurveChart').innerHTML=curveSvg(ar,'#a0ca92');
@@ -1041,7 +1041,7 @@ async function loadMarketIntelligence(force=false){
  }finally{
    if(!marketIntel.breadthUs)renderBreadth('us',null);if(!marketIntel.breadthAr)renderBreadth('ar',null);
    if(!marketIntel.usCurve?.length){$('usCurveChart').innerHTML='<div class="intel-label">Curva Treasury no disponible.</div>';$('usCurveSpreads').textContent='No bloquea el resto.'}
-   if(!marketIntel.arCurve?.length){$('arCurveChart').innerHTML='<div class="intel-label">Curva soberana no disponible.</div>';$('arCurveSpreads').textContent='No bloquea el resto.'}
+   if(!marketIntel.arCurve?.length){$('arCurveChart').innerHTML='<div class="intel-label">Curva soberana no disponible.</div>';$('arCurveSpreads').textContent='CompararFondos no devolvió datos verificables. No se estiman rendimientos.'}
    if(!marketIntel.rates){$('localRatesGrid').innerHTML='<div class="intel-label">Tasas BCRA no disponibles en este momento.</div>';$('localRatesNote').textContent='No bloquea Mercados ni los scanners.'}
    marketIntel.loading=false;$('intelRefresh').disabled=false;
  }
@@ -2492,7 +2492,10 @@ async function fetchScannerSeries(item,key){
  const symbol=displaySymbolForType(item.symbol,type);
  const tfs=getTfsForType(type),tf=tfs[key];
  if(!tf)throw new Error('Temporalidad no disponible para este mercado.');
- if(type==='crypto')return{data:await fetchBinance(symbol,tf.interval),type,symbol,tfs,provider:'Binance'};
+ if(type==='crypto'){
+   const data=await fetchBinance(symbol,tf.interval), quality=window.RadarMarketData?.quality(data);
+   return{data,type,symbol,tfs,provider:quality?.source||'Binance Spot',providerFallback:quality?.fallback===true};
+ }
  if(type==='stock'){
    const quiet=!!item?.panel?.source && item.panel.source==='cedear-underlying';
    return{data:await fetchYahoo(symbol,tf.interval,tf.range,quiet),type,symbol,tfs,provider:'Yahoo'};
@@ -2538,7 +2541,7 @@ async function scanOne(item,key){
  }
  const marketContext=scannerContextFor(pack.type);
  const status=scannerStatus(plan,a,macroTrend,marketContext);
- if(plan?.status==='DATOS SIN VALIDAR'){status.kind='none';status.label='DATOS SIN VALIDAR';status.oppScore=0;}
+ if(plan?.status==='DATOS SIN VALIDAR'||window.RadarMarketData?.canSignal(pack.data)!==true){status.kind='none';status.label='DATOS SIN VALIDAR';status.oppScore=0;}
  if(['argbond','on'].includes(pack.type) && status.kind==='sell'){
    status.label='EVITAR / SALIDA';
  }

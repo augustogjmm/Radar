@@ -556,12 +556,19 @@ function renderChart(key){
    }
  }
  const quality=window.RadarMarketData?.quality(a.data);
- if(quality&&!window.RadarMarketData.canSignal(a.data,quality)){
-  $('freshnessBadge').textContent='DATOS SIN VALIDAR';$('freshnessBadge').className='source bad';
-  $('freshnessBadge').title=quality.observedAt?'Última consulta válida: '+new Date(quality.observedAt).toLocaleString('es-AR'):'No hay una consulta válida';
+ const assetSource=quality?.source||state.source||'Fuente no identificada';
+ $('sourceBadge').textContent=assetSource+(quality?.fallback?' · '+(quality.quote||'referencia'):'');
+ $('sourceBadge').className='source '+(quality?.fallback?'warn':'ok');
+ const unit=$('radarPriceUnit');
+ if(unit){unit.hidden=!quality?.fallback||quality.quote!=='USD';unit.textContent='USD de referencia';}
+ $('chart').setAttribute('aria-label', `Gráfico de velas históricas: ${state.symbol}, ${tf.label}. Fuente: ${assetSource}${quality?.fallback?' (referencia; señal suspendida)':''}.`);
+ $('queryTime').textContent=quality?.observedAt?new Date(quality.observedAt).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'Sin validar';
+ if(window.RadarMarketData?.canSignal(a.data,quality)!==true){
+  $('freshnessBadge').textContent=quality?.fallback?'FUENTE ALTERNATIVA · SIN SEÑAL':'DATOS SIN VALIDAR';$('freshnessBadge').className='source bad';
+  $('freshnessBadge').title=quality?.observedAt?'Consultado: '+new Date(quality.observedAt).toLocaleString('es-AR'):'No hay una consulta válida';
  }
  destroyCharts();
- const common={localization:{locale:'es-AR'},layout:{background:{type:'solid',color:'#06121d'},textColor:'#9fb5c5'},grid:{vertLines:{color:'#10283a'},horzLines:{color:'#10283a'}},rightPriceScale:{borderColor:'#2f688e',scaleMargins:{top:.08,bottom:.08}},timeScale:{borderColor:'#2f688e',timeVisible:true,secondsVisible:false},crosshair:{mode:0}};
+ const common={localization:{locale:'es-AR'},layout:{background:{type:'solid',color:'#131a23'},textColor:'#adb9c8'},grid:{vertLines:{color:'#1d2734'},horzLines:{color:'#202c39'}},rightPriceScale:{borderColor:'#293645',scaleMargins:{top:.10,bottom:.10}},timeScale:{borderColor:'#293645',timeVisible:true,secondsVisible:false},crosshair:{mode:0}};
  mainChart=LightweightCharts.createChart($('chart'),{...common,width:Math.max(320,$('chart').clientWidth)});
  const candle=addSeries(mainChart,'CandlestickSeries',{upColor:'#27d17f',downColor:'#ff626e',borderVisible:false,wickUpColor:'#27d17f',wickDownColor:'#ff626e'});
  candle.setData(a.data.map(d=>({time:d.time,open:d.open,high:d.high,low:d.low,close:d.close})));
@@ -615,6 +622,8 @@ function renderChart(key){
  const total=a.data.length;
  const initialRange={from:Math.max(0,total-barsToShow),to:total+3};
  mainChart.timeScale().setVisibleLogicalRange(initialRange);
+ const reset=$('radarResetChart');
+ if(reset){reset.disabled=false;reset.onclick=()=>mainChart?.timeScale().setVisibleLogicalRange(initialRange);}
 
  macdChart=LightweightCharts.createChart($('macd'),{...common,height:110,width:Math.max(320,$('macd').clientWidth)});
  const hist=addSeries(macdChart,'HistogramSeries',{priceLineVisible:false,lastValueVisible:false});
@@ -805,7 +814,7 @@ async function loadAll(){
    }
 
    for(const[k,data]of Object.entries(state.datasets)){
-     if(data?.length>=30)state.analyses[k]=await analyzeSeriesRuntime(data,k,{symbol:actual,timeframe:state.tfs[k]?.interval,source:state.source});
+     if(data?.length>=30)state.analyses[k]=await analyzeSeriesRuntime(data,k,{symbol:actual,timeframe:state.tfs[k]?.interval,source:window.RadarMarketData?.quality(data)?.source||state.source});
    }
    if(!Object.keys(state.analyses).length)throw new Error('No hay histórico suficiente para analizar.');
    await hydrateG2TradePlans({symbol:actual,source:state.source});
@@ -822,8 +831,7 @@ async function loadAll(){
      type==='on'?'OBLIGACIÓN NEGOCIABLE / BYMA':
      'ACCIÓN / ADR USA'
    );
-   $('sourceBadge').textContent=state.source;$('sourceBadge').className='source ok';
-   $('queryTime').textContent=fmtDateTimeNow();
+   const selectedQuality=window.RadarMarketData?.quality(state.analyses[preferred]?.data);
 
    // Identidad/sector y fundamentales cargan en forma independiente.
    // Una falla en metadata nunca rompe el análisis técnico.
@@ -831,11 +839,11 @@ async function loadAll(){
    loadFundamentals(type,actual);
 
    if(['argstock','cedear','argbond','on'].includes(type)){
-     $('freshnessBadge').textContent='DEMORA APROX. 20 MIN';$('freshnessBadge').className='source warn';
+     if(selectedQuality?.state==='verified'&&window.RadarMarketData?.canSignal(state.analyses[preferred].data,selectedQuality)){$('freshnessBadge').textContent='BYMA · DEMORADO';$('freshnessBadge').className='source warn';}
      $('statusLine').textContent='Datos reales: Open BYMADATA. Histórico gratuito EOD; cotización de panel con demora.';
      $('systemRead').textContent='Argentina usa Open BYMADATA sin clave. El histórico gratuito disponible es diario/semanal/mensual; no se inventan velas intradiarias.';
    }else{
-     $('statusLine').textContent=`Datos reales: ${state.source}.`+(errors.length?` Parcial: ${errors.join(' | ')}`:'');
+     $('statusLine').textContent=(selectedQuality?.fallback?`Referencia: ${selectedQuality.source||'fuente alternativa'}; señal suspendida.`:`Fuente: ${selectedQuality?.source||state.source}.`)+(errors.length?` Parcial: ${errors.join(' | ')}`:'');
      $('systemRead').textContent='Datos reales únicamente. Precio y estructura tienen prioridad; EMAs, MACD y Fibonacci se usan como confirmación y contexto.';
    }
  }catch(e){
@@ -845,7 +853,11 @@ async function loadAll(){
    $('freshnessBadge').textContent='NO DISPONIBLE';$('freshnessBadge').className='source bad';
    $('queryTime').textContent=fmtDateTimeNow();
    $('dataErrorBanner').classList.add('show');
-   $('dataErrorBanner').innerHTML='<b>DATOS NO DISPONIBLES:</b> '+String(e.message||e);
+   const errorHeading=document.createElement('b');
+   errorHeading.textContent='DATOS NO DISPONIBLES:';
+   $('dataErrorBanner').replaceChildren(errorHeading,document.createTextNode(' '+String(e.message||e)));
+   if($('radarResetChart'))$('radarResetChart').disabled=true;
+   if($('radarPriceUnit'))$('radarPriceUnit').hidden=true;
    $('statusLine').textContent='Error real de fuente: '+String(e.message||e);
  }
  $('loading').classList.remove('show');$('analyzeBtn').disabled=false;

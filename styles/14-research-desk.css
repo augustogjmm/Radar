@@ -1,0 +1,103 @@
+/* Restraint, legibility and a shared detail scale. The official Radar mark is unchanged. */
+:root {
+  --desk-bg: #10151d;
+  --desk-surface: #161e29;
+  --desk-elevated: #1b2532;
+  --desk-rule: #2a3746;
+  --desk-text: #edf2fa;
+  --desk-muted: #a7b3c3;
+  --desk-accent: #87d6eb;
+  --desk-positive: #70d8ab;
+  --desk-warning: #f5c77b;
+  --desk-radius: 16px;
+}
+html body.rt-global-shell { background: var(--desk-bg) !important; color: var(--desk-text); }
+html body :is(#rtGlobalAppbar,.rto-topbar,.rtw-topbar,.rdc-topbar) {
+  background: #121923 !important; border-color: var(--desk-rule) !important; box-shadow: none !important;
+}
+html body.rt-global-shell :is(.rt-world-card,.rt-risk-card,.rt-detail-card,.rt-watch-card,.rt-opps-card,.rt-signals-card,.rto-panel,.rtw-panel,.rdc-panel,.chart-card) {
+  background: var(--desk-surface) !important; border: 1px solid var(--desk-rule) !important;
+  border-radius: var(--desk-radius) !important; box-shadow: 0 3px 10px #080d1420 !important;
+}
+html body .rt-appbar input:is(#rtGlobalSearch), html body :is(.rto-search,.rtw-search,.rdc-search) {
+  background: #1b2530 !important; border-color: var(--desk-rule) !important; border-radius: 10px !important;
+  color: var(--desk-text) !important;
+}
+html body :is(.rt-nav,.rto-nav,.rtw-nav,.rdc-nav) button[aria-current="page"] {
+  background: #263547 !important; box-shadow: none !important; border-radius: 7px !important;
+  color: #b9ebf6 !important;
+}
+html body :is(.rt-appbar,.rto-topbar,.rtw-topbar,.rdc-topbar) [aria-current="page"]:focus-visible {
+  outline-color: var(--desk-accent) !important;
+}
+html body .rt-global-shell :is(.rt-note,.rt-opps-card small) { color: var(--desk-muted); }
+.radar-utilitybar {
+  background: #121923; border-color: var(--desk-rule); padding: 10px clamp(12px,2vw,28px);
+}
+.radar-data-status { position: relative; padding-inline-start: 15px; }
+.radar-data-status::before {
+  content: ''; position: absolute; width: 7px; height: 7px; border-radius: 50%;
+  background: #8090a4; inset: 7px auto auto 0;
+}
+.radar-data-status[data-state="verified"]::before { background: var(--desk-positive); }
+.radar-data-status[data-state="partial"]::before { background: var(--desk-warning); }
+.radar-data-status b { color: var(--desk-text); font-weight: 650; }
+.radar-data-status[data-state="partial"] b { color: var(--desk-warning); }
+.radar-data-status span { color: var(--desk-muted); }
+.radar-utility-actions button,.radar-guide button {
+  background: var(--desk-elevated); border-color: var(--desk-rule); color: var(--desk-text); border-radius: 8px;
+}
+.radar-utility-actions button:hover:not(:disabled), .radar-guide button:hover { background: #29374a; }
+.radar-guide { background: var(--desk-surface); border-color: var(--desk-rule); border-radius: 20px; color: var(--desk-text); }
+.radar-guide header small { color: var(--desk-accent); font-size: 11px; font-weight: 700; letter-spacing: .09em; }
+.radar-source-list { display:grid; gap: 1px; margin-top: 18px; border-radius: 12px; overflow: hidden; background: var(--desk-rule); }
+.radar-source-row {
+  padding: 11px 14px; display: grid; align-items: baseline; grid-template-columns: 1fr auto;
+  gap: 1px 14px; background: var(--desk-elevated);
+}
+.radar-source-row small { grid-column: 1 / -1; color: var(--desk-muted); }
+.radar-source-row span { font-size: 12px; color: var(--desk-positive); }
+.radar-source-row:not([data-state="verified"]) span { color: var(--desk-warning); }
+.radar-chart-toolbar {
+  background: #131a23; color: var(--desk-text); border: 1px solid var(--desk-rule); border-radius: 12px 12px 0 0;
+  padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0;
+}
+.radar-chart-toolbar div { min-width:0; }
+.radar-chart-toolbar strong { display: block; font-size: 13px; }
+.radar-chart-toolbar span { display: block; color: var(--desk-muted); font-size: 11px; }
+.radar-chart-toolbar button { color: var(--desk-text); background: var(--desk-elevated); border-color: var(--desk-rule); min-height: 37px; white-space: nowrap; }
+.radar-price-unit { color: var(--desk-warning); font-size: 12px; font-weight: 600; }
+.radar-price-unit[hidden] { display: none; }
+.analysis-price-line,.radar-source-row { font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .radar-chart-toolbar { gap: 8px; padding: 10px; }
+  .radar-chart-toolbar button { padding-inline: 8px; font-size: 11px; min-height: 42px; }
+  .radar-utility-actions button { min-height: 42px; }
+  .radar-guide { padding: 18px 15px; }
+  .radar-source-row { padding: 10px 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .radar-chart-toolbar *, .radar-guide *, .radar-utilitybar * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}
+
+/* Mobile keeps the official mark and every destination visible instead of clipping tabs. */
+@media (max-width: 600px) {
+  html body #rtGlobalAppbar {
+    position: relative !important;
+    grid-template: auto auto auto / minmax(0,1fr) !important;
+    gap: 8px !important; padding: 12px !important;
+  }
+  html body #rtGlobalAppbar .rt-brand { grid-area: 1 / 1; }
+  html body #rtGlobalAppbar .rt-brand-official-shell > .rt-brand-copy > b {
+    font-size: 19px !important; white-space: nowrap; letter-spacing: -.025em;
+  }
+  html body #rtGlobalAppbar .rt-header-search { grid-area: 2 / 1; min-height: 44px; box-sizing: border-box; }
+  html body #rtGlobalAppbar .rt-header-search input { font-size: 16px; flex: 1; }
+  html body #rtGlobalAppbar .rt-nav { grid-area: 3 / 1; }
+  html body :is(#rtGlobalAppbar,#rtTopOpportunities,#rtWatchlistWorkstation,#rtRegionalDecisionCenter)
+  :is(.rt-nav,.rto-nav,.rtw-nav,.rdc-nav) {
+    display: flex !important; flex-wrap: wrap !important; overflow-x: visible !important; gap: 2px 3px;
+  }
+  html body :is(#rtGlobalAppbar,#rtTopOpportunities,#rtWatchlistWorkstation,#rtRegionalDecisionCenter)
+  :is(.rt-nav,.rto-nav,.rtw-nav,.rdc-nav) button { min-height: 40px !important; padding-inline: 9px !important; }
+}

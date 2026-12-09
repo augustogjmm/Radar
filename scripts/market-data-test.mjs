@@ -90,3 +90,19 @@ test('a forced failure invalidates cached provenance until the source succeeds a
  const repeated=await e.window.fetch('/api/yahoo-batch?symbols=SPY');assert.equal(e.window.RadarMarketData.quality(repeated).state,'stale');
  failed=false;const recovered=await e.window.fetch('/api/yahoo-batch?symbols=SPY');assert.equal(e.window.RadarMarketData.quality(recovered).state,'verified');
 });
+
+test('an alternative transport cannot be mislabeled or enable a signal, including after reload',async()=>{
+ const payload=()=>new Response(JSON.stringify([[1,'100','102','99','101','500']]),{headers:{'x-radar-source':'Yahoo Finance Crypto','x-radar-fallback':'1','x-radar-quote':'USD'}});
+ const e=environment(async()=>payload());
+ const rate=await e.window.fetch('/api/binance?symbol=BTCUSDT&interval=1h');
+ const provenance=e.window.RadarMarketData.quality(rate);
+ assert.equal(provenance.source,'Yahoo Finance Crypto');
+ assert.equal(provenance.state,'reference');
+ assert.equal(provenance.quote,'USD');
+ const bars=Array.from({length:35},(_,i)=>({time:Math.floor(Date.now()/1000)-3600*(35-i),open:100,high:102,low:99,close:101}));
+ assert.equal(e.window.RadarMarketData.canSignal(bars,{...provenance,interval:'1h',crypto:true}),false);
+ const again=environment(async()=>{throw new Error('not expected');},e.storage);
+ const cached=await again.window.fetch('/api/binance?symbol=BTCUSDT&interval=1h');
+ assert.equal(again.window.RadarMarketData.quality(cached).state,'reference');
+ assert.equal(again.window.RadarMarketData.quality(cached).observedAt,provenance.observedAt);
+});

@@ -51,7 +51,7 @@ try {
 function current(quality) {
  if (!quality) return null;
  const latest=quality.key?records.get(quality.key):null;
- const failed=latest&&(latest.state==='stale'||latest.state==='unavailable');
+ const failed=latest&&['stale','unavailable','reference'].includes(latest.state);
  return {...quality, state: quality.state === 'verified' && (failed||Date.now() - quality.observedAt > quality.ttl) ? 'stale' : quality.state};
 }
 function tag(value, quality) {
@@ -69,7 +69,7 @@ function canSignal(bars, q = quality(bars)) {
  return validPrices && Number.isFinite(time) && time > 0 && time * 1000 <= Date.now() + step * 1000 && Date.now() - time * 1000 <= maxAge * 1000;
 }
 function response(text,q,status=200,headers={}) {
- const r = new Response(text,{status,headers:{'content-type':'application/json','cache-control':'no-store',...headers,'x-radar-data-state':q.state,'x-radar-observed-at':String(q.observedAt || 0)}});
+ const r = new Response(text,{status,headers:{'content-type':'application/json','cache-control':'no-store',...headers,'x-radar-data-state':q.state,'x-radar-observed-at':String(q.observedAt || 0),...(q.source?{'x-radar-source':q.source.replace(/[^\x20-\x7e]/g,' ').slice(0,100)}:{}),...(q.fallback?{'x-radar-fallback':'1'}:{}),...(q.quote?{'x-radar-quote':q.quote}:{})}});
  Object.defineProperty(r,'_radarQuality',{value:q});
  const parse = r.json.bind(r);
  r.json = async () => {
@@ -84,14 +84,14 @@ function response(text,q,status=200,headers={}) {
  return r;
 }
 function notify(key,q) {
- records.set(key,q);
+ records.delete(key);records.set(key,{...q,checkedAt:Date.now()});
  if (records.size > 100) records.delete(records.keys().next().value);
  window.dispatchEvent(new CustomEvent('radar:data-quality'));
 }
 async function request(input,init,url,key) {
  const saved = cache.get(key), forced = url.searchParams.get('fresh') === '1';
  if (!forced && saved && !saved.invalidated && Date.now() - saved.observedAt < ttl(url)) {
-  const q = {state:'verified',observedAt:saved.observedAt,ttl:ttl(url),cached:true,key}; notify(key,q);
+  const q = {state:saved.fallback?'reference':'verified',observedAt:saved.observedAt,ttl:ttl(url),cached:true,key,source:saved.source||'',fallback:!!saved.fallback,quote:saved.quote||''}; notify(key,q);
   return response(saved.text,q);
  }
  const ctrl = new AbortController(); let timer;
@@ -101,14 +101,17 @@ async function request(input,init,url,key) {
   const text = await r.text(); let data;
   try { data = JSON.parse(text); } catch { throw new Error('Respuesta de mercado inválida'); }
   if (!r.ok || !usable(data)) throw new Error('Fuente no disponible' + (r.ok ? '' : ' (HTTP ' + r.status + ')'));
-  const observedAt = Date.now(), q = {state:data.status==='STALE'||data.isLkg||data.stale===true?'stale':'verified',observedAt,ttl:ttl(url),cached:false,key};
-  if(q.state==='verified'){cache.delete(key); cache.set(key,{text,observedAt}); persist();} notify(key,q);
+  const observedAt = Date.now(), fallback = r.headers.get('x-radar-fallback')==='1';
+  const source = r.headers.get('x-radar-source') || (typeof data.source==='string'?data.source:'');
+  const quote = r.headers.get('x-radar-quote') || '';
+  const q = {state:data.status==='STALE'||data.isLkg||data.stale===true?'stale':fallback?'reference':'verified',observedAt,ttl:ttl(url),cached:false,key,source,fallback,quote};
+  if(q.state==='verified'||q.state==='reference'){cache.delete(key); cache.set(key,{text,observedAt,source,fallback,quote}); persist();} notify(key,q);
   return response(text,q,r.status);
  } catch(error) {
   if(saved){saved.invalidated=true;persist();}
   const q = {state:'unavailable',observedAt:0,ttl:ttl(url),key,error:String(error?.message || error)};
   if (saved && Date.now() - saved.observedAt < 86400000) {
-   q.state = 'stale'; q.observedAt = saved.observedAt; q.cached = true; notify(key,q);
+   q.state = 'stale'; q.observedAt = saved.observedAt; q.cached = true; q.source=saved.source||''; q.fallback=!!saved.fallback; q.quote=saved.quote||''; notify(key,q);
    return response(saved.text,q);
   }
   notify(key,q);

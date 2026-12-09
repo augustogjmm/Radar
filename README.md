@@ -57,7 +57,7 @@ node scripts/qa-server.mjs
 En otra terminal, ejecutá:
 
 ```sh
-node --test scripts/market-data-test.mjs scripts/upstream-cache-test.mjs
+node --test scripts/market-data-test.mjs scripts/upstream-cache-test.mjs scripts/cloudflare-worker-test.mjs
 node scripts/smoke-test.mjs
 node scripts/workspace-test.mjs
 ```
@@ -75,3 +75,11 @@ node scripts/workspace-test.mjs
 - Seguimiento, cartera e historial permanecen en el navegador. Guardá un respaldo para recuperarlos en otro equipo; no existe sincronización automática.
 
 No se agregaron proveedores pagos. Las cuotas y disponibilidad de los servicios gratuitos siguen condicionando la operación; la caché reduce consultas, pero no garantiza costo cero ni disponibilidad absoluta.
+
+## Vista previa de Cloudflare Workers
+
+La rama de revisión incluye un adaptador nativo en `cloudflare/worker.mjs`. El frontend comparte las mismas rutas `/api/*` que Vercel. Ejecutá `node scripts/radar-assets.mjs` para generar `dist-radar/`, el único directorio que se debe publicar como assets. La configuración necesita un binding `ASSETS` y puede declarar `RADAR_GIT_SHA` para identificar el commit servido. No se requieren secretos, cuentas de trading ni almacenamiento remoto para el núcleo.
+
+El diagnóstico profundo distingue `OK` (sin observaciones), `PARTIAL` (fuente opcional ausente o alternativa de referencia) y `DEGRADED` (fuente crítica no disponible). Una referencia BTC/USD de Yahoo no valida una señal BTC/USDT de Binance. Si la fuente de la curva soberana USD no devuelve métricas verificables, se señala la falta de datos; no se construye una curva aproximada. El verificador de producción mantiene el criterio estricto de certificación: no pasa con salud parcial.
+
+El cambio de dominio no mueve automáticamente la cartera, listas o historial. Usá un respaldo JSON de Radar si ya tenés uno. Las capturas y las pruebas de navegador usan datos de prueba, no cotizaciones actualizadas.

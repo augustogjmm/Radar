@@ -35,6 +35,12 @@ try {
   assert.equal(external.length,0,'Core assets must not require a CDN or remote fonts');
   await page.screenshot({path:`artifacts/workspace-${width}.png`,fullPage:true});
   if(width===1672) {
+   await page.locator('#rtGlobalAppbar + .radar-utilitybar [data-radar-tool="sources"]').click();
+   await page.waitForSelector('#radarSources[open]');
+   assert.match(await page.locator('#radarSources').innerText(),/Datos y fuentes/);
+   assert.match(await page.locator('#radarSourcesList').innerText(),/Binance|BTC|Yahoo/);
+   await page.keyboard.press('Escape');
+   await page.locator('#radarResetChart').click();
    const downloadPromise=page.waitForEvent('download');
    await page.locator('#rtGlobalAppbar + .radar-utilitybar [data-radar-tool="export"]').click();
    const download=await downloadPromise;

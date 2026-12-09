@@ -52,6 +52,9 @@ function spanishDateIso(day,month,year){
 // or stale fallback payloads are cached; the browser owns stale-data presentation.
 const upstreamCache=new Map(),upstreamPending=new Map();
 let upstreamCacheBytes=0;
+let coalesceRequests=true;
+// A Worker cannot share in-flight network I/O between requests. Resolved public strings remain reusable.
+export function useIsolatedUpstreamRequests(){coalesceRequests=false;}
 async function request(url,options={}){
  const method=String(options.method||'GET').toUpperCase();
  const cacheable=method==='GET'||(method==='POST'&&url.startsWith(BYMA+'/'));
@@ -60,9 +63,9 @@ async function request(url,options={}){
  const saved=upstreamCache.get(key);
  const retention=/[?&]interval=1(?:d|wk)(?:&|$)/.test(url)?300000:60000;
  if(saved&&Date.now()-saved.time<retention)return saved.text;
- if(upstreamPending.has(key))return upstreamPending.get(key);
+ if(coalesceRequests&&upstreamPending.has(key))return upstreamPending.get(key);
  const job=requestLive(url,options).then(text=>{
-  const bytes=Buffer.byteLength(text,'utf8');
+  const bytes=new TextEncoder().encode(text).byteLength;
   if(bytes>0&&bytes<=1000000){
    // JSON error envelopes with HTTP 200 must remain retryable.
    let valid=true;try{const j=JSON.parse(text);valid=!j?.error&&j?.ok!==false&&j?.s!=='error'&&!j?.chart?.error;}catch{if(!options.headers?.accept||options.headers.accept.includes('application/json'))valid=false;}
@@ -73,8 +76,8 @@ async function request(url,options={}){
    }
   }
   return text;
- }).finally(()=>upstreamPending.delete(key));
- upstreamPending.set(key,job);return job;
+ }).finally(()=>{if(coalesceRequests)upstreamPending.delete(key);});
+ if(coalesceRequests)upstreamPending.set(key,job);return job;
 }
 async function requestLive(url,{method='GET',body,timeout=16000,headers={}}={}){
   const c=new AbortController(),t=setTimeout(()=>c.abort(),timeout);
@@ -707,24 +710,29 @@ async function ecoBond(url){
   return {ticker,tir,duration,paridad,residual,technicalValue,accruedInterest,nextPayment,source:'Eco Valores',sourceUrl:'https://bonos.ecovalores.com.ar/eco/ticker.php?t='+ticker,updated:new Date().toISOString()};
 }
 
+const sovereignSource='CompararFondos';
+const sovereignQuotes=()=>getJson('https://compararfondos.com.ar/api/bonos',{timeout:12000});
 async function fixedIncomeCurve(){
-  const x=await getJson('https://compararfondos.com.ar/api/bonos',{timeout:18000});
+  const x=await sovereignQuotes();
   const rows=Array.isArray(x?.bonds)?x.bonds:arr(x),bonds=[];
   for(const b of rows){
     const ticker=String(b?.ticker||b?.simbolo||'').trim().toUpperCase(),tir=num(b?.tir),duration=num(b?.duration),paridad=num(b?.paridad);
-    if(!/^(AL|GD|AE)/.test(ticker)||tir===null||duration===null||tir<=0||duration<=0)continue;
+    const currency=String(b?.moneda??b?.currency??'').trim().toUpperCase();
+    if(!/^(AL|GD|AE|AN)\d{2}$/.test(ticker)||!['USD','DOLAR','DÓLAR','DOLAR ESTADOUNIDENSE','DOLARES'].includes(currency)||b?.precioStale===true||b?.precioStale===1||tir===null||duration===null||duration<=0)continue;
     bonds.push({
       ticker,tir,duration,paridad,
       precio:num(b?.precio??b?.price),
       vencimiento:b?.vencimiento??b?.maturityDate??null,
       tipo:b?.tipo??b?.type??'Bono soberano',
-      moneda:String(b?.moneda??b?.currency??'USD').toUpperCase()
+      moneda:'USD'
     });
   }
   bonds.sort((a,b)=>a.duration-b.duration);
-  return {source:'CompararFondos · curva soberana',updated:new Date().toISOString(),bonds};
+  if(new Set(bonds.map(b=>b.ticker)).size<2)throw new Error('sin suficientes soberanos con métricas USD verificables');
+  return {available:true,source:sovereignSource,updated:new Date().toISOString(),bonds};
 }
-async function deepHealth(){
+const releaseInfo=(context={})=>({release:'5.3.0',gitSha:context.gitSha||globalThis.process?.env?.VERCEL_GIT_COMMIT_SHA||null,runtime:context.runtime||'vercel-serverless'});
+async function deepHealth(context){
   const started=Date.now();
   const checks=[];
   const run=async(name,critical,fn)=>{
@@ -785,19 +793,29 @@ async function deepHealth(){
     return {bars:x.t.length};
   });
   const criticalFailures=checks.filter(x=>x.critical&&!x.ok);
-  return {ok:criticalFailures.length===0,status:criticalFailures.length?'DEGRADED':'OK',release:'5.3.0',gitSha:process.env.VERCEL_GIT_COMMIT_SHA||null,checkedAt:new Date().toISOString(),durationMs:Date.now()-started,criticalFailures:criticalFailures.length,checks};
+  const optionalFailures=checks.filter(x=>!x.critical&&!x.ok);
+  const referenceChecks=checks.filter(x=>x.ok&&x.detail?.fallback);
+  return {ok:criticalFailures.length===0,status:criticalFailures.length?'DEGRADED':optionalFailures.length||referenceChecks.length?'PARTIAL':'OK',...releaseInfo(context),checkedAt:new Date().toISOString(),durationMs:Date.now()-started,criticalFailures:criticalFailures.length,optionalFailures:optionalFailures.length,referenceChecks:referenceChecks.length,checks};
 }
 
-async function handler(req,res){
+async function handler(req,res,context={}){
   if(!['GET','POST','OPTIONS'].includes(req.method||''))return send(res,405,{error:'METHOD_NOT_ALLOWED'});
   if(req.method==='OPTIONS')return send(res,204,'',{'access-control-allow-origin':'*'});
   const url=new URL(req.url,'https://radar.local'),p=url.pathname;
   try{
-    if(p==='/api/health'||p==='/health')return send(res,200,{ok:true,service:'radar-web-api',version:'v93',radarVersion:'v93',release:'5.3.0',gitSha:process.env.VERCEL_GIT_COMMIT_SHA||null,phase:'12A',runtime:'vercel-serverless',time:new Date().toISOString()},{'cache-control':'no-store, max-age=0'});
-    if(p==='/api/health/deep')return send(res,200,await deepHealth(),{'cache-control':'no-store, max-age=0'});
+    if(p==='/api/health'||p==='/health')return send(res,200,{ok:true,service:'radar-web-api',version:'v93',radarVersion:'v93',...releaseInfo(context),phase:'12A',time:new Date().toISOString()},{'cache-control':'no-store, max-age=0'});
+    if(p==='/api/health/deep')return send(res,200,await deepHealth(context),{'cache-control':'no-store, max-age=0'});
     if(p==='/api/yahoo')return send(res,200,await yahoo(url));
     if(p==='/api/yahoo-batch')return send(res,200,await yahooBatch(url));
-    if(p==='/api/binance')return send(res,200,await binanceKlines(url));
+    if(p==='/api/binance'){
+      const data=await cryptoKlinesDetailed(url);
+      return send(res,200,data.rows,{
+        'x-radar-source':data.source,'x-radar-fallback':data.fallback?'1':'0',
+        // Source and instrument are part of the data contract; do not turn fallback into a cached live quote.
+        'x-radar-quote':data.fallback?'USD':(cryptoBaseAsset(url.searchParams.get('symbol')||'BTCUSDT') ? 'PAIR' : 'UNKNOWN'),
+        ...(data.fallback?{'cache-control':'no-store, max-age=0'}:{})
+      });
+    }
     if(p==='/api/binance/universe')return send(res,200,await binanceUniverse(url));
     if(p==='/api/byma/equities')return send(res,200,await bymaEquities(url));
     if(p==='/api/byma/cedears')return send(res,200,await bymaCedears(url));
@@ -818,14 +836,17 @@ async function handler(req,res){
     if(p==='/api/treasury-series'){const series=String(url.searchParams.get('series')||'DGS10').toUpperCase(),range=url.searchParams.get('range')||'1y';return send(res,200,{source:'FRED',series,rows:await fred(series,range)})}
     if(p==='/api/treasury-official-series'){const field=String(url.searchParams.get('field')||'10Y').toUpperCase(),map={'1M':'DGS1MO','3M':'DGS3MO','6M':'DGS6MO','1Y':'DGS1','2Y':'DGS2','3Y':'DGS3','5Y':'DGS5','7Y':'DGS7','10Y':'DGS10','20Y':'DGS20','30Y':'DGS30'},series=map[field]||'DGS10';return send(res,200,{source:'FRED / Treasury',field,rows:await fred(series,url.searchParams.get('range')||'1y')})}
     if(p==='/api/treasury-curve')return send(res,200,await treasuryCurve());
-    if(p==='/api/fixed-income/curve')return send(res,200,await fixedIncomeCurve());
+    if(p==='/api/fixed-income/curve'){
+      try{return send(res,200,await fixedIncomeCurve());}
+      catch{return send(res,503,{available:false,source:sovereignSource,bonds:[],message:'Curva soberana USD sin datos verificables de la fuente.'},{'cache-control':'no-store, max-age=0'});}
+    }
     if(p==='/api/eco/bond')return send(res,200,await ecoBond(url));
     if(p==='/api/local-rates')return send(res,200,await localRates());
     if(p==='/api/fixed-income/analytics'){
       const [cr,rates,raw,fx] = await Promise.all([
         riskNow(),
         localRates().catch(()=>null),
-        getJson('https://compararfondos.com.ar/api/bonos',{timeout:18000}).catch(()=>null),
+        sovereignQuotes().catch(()=>null),
         fxCurrent().catch(()=>null)
       ]);
       const src=Array.isArray(raw?.bonds)?raw.bonds:arr(raw),bonds=[];
@@ -844,7 +865,7 @@ async function handler(req,res){
           moneda:b?.moneda??b?.currency??''
         });
       }
-      return send(res,200,{source:'CompararFondos + BCRA/BYMA + DolarApi + Radar Web',countryRisk:cr,localRates:rates,fx:fx?.fx||null,bonds,letters:[],coverage:bonds.length});
+      return send(res,200,{source:[bonds.length?sovereignSource:null,rates?'BCRA/BYMA':null,fx?'DolarApi':null,'Radar Web'].filter(Boolean).join(' + '),bondMetrics:{available:bonds.length>0,source:sovereignSource},countryRisk:cr,localRates:rates,fx:fx?.fx||null,bonds,letters:[],coverage:bonds.length});
     }
     if(p==='/api/alphavantage/fundamentals')return send(res,200,{available:false,source:'Alpha Vantage',reason:'API key no configurada en Radar Web'});
     if(p==='/api/finviz')return send(res,200,{available:false,source:'Finviz',reason:'Scraping deshabilitado en runtime serverless'});

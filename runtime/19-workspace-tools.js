@@ -22,7 +22,7 @@ function navigate(view) {
  else $(controls[view])?.click();
  sync();
 }
-const utility = () => `<div class="radar-utilitybar"><div class="radar-data-status" role="status"><b>Verificando datos</b><span>La fuente puede publicar con demora.</span></div><div class="radar-utility-actions"><button type="button" data-radar-tool="export" title="Descargar un informe del análisis abierto">Exportar análisis</button><button type="button" data-radar-tool="backup">Guardar respaldo</button><button type="button" data-radar-tool="restore">Recuperar respaldo</button><button type="button" data-radar-tool="help">Cómo usar Radar</button></div></div>`;
+const utility = () => `<div class="radar-utilitybar"><div class="radar-data-status" role="status"><b>Verificando datos</b><span>La fuente puede publicar con demora.</span></div><div class="radar-utility-actions"><button type="button" data-radar-tool="export" title="Descargar un informe del análisis abierto">Exportar análisis</button><button type="button" data-radar-tool="backup">Guardar respaldo</button><button type="button" data-radar-tool="restore">Recuperar respaldo</button><button type="button" data-radar-tool="sources">Datos y fuentes</button><button type="button" data-radar-tool="help">Cómo usar Radar</button></div></div>`;
 function install() {
  const panel=document.querySelector('#analysisView .position-panel');
  if(panel&&!panel.closest('.radar-position-tools')) {
@@ -50,21 +50,51 @@ function sync() {
  }
  if(view==='analysis'&&typeof state!=='undefined'&&state.analyses?.[state.currentKey]){
   const a=state.analyses[state.currentKey],q=window.RadarMarketData?.quality(a.data);
-  if(q&&!window.RadarMarketData.canSignal(a.data,q)&&$('setupStatus')?.textContent!=='DATOS SIN VALIDAR')renderChart(state.currentKey);
+  if(window.RadarMarketData?.canSignal(a.data,q)!==true&&$('setupStatus')?.textContent!=='DATOS SIN VALIDAR')renderChart(state.currentKey);
  }
  const records=window.RadarMarketData?.summary()||[], verified=records.filter(x=>x.state==='verified').length, stale=records.filter(x=>x.state==='stale').length, missing=records.filter(x=>x.state==='unavailable').length;
- const dataState=missing||stale?'partial':verified?'verified':'unknown';
+ const refs=records.filter(x=>x.state==='reference').length;
+ const dataState=missing||stale||refs?'partial':verified?'verified':'unknown';
  const label=dataState==='partial'?'Datos parciales':dataState==='verified'?'Datos consultados':'Sin datos validados';
- const detail=dataState==='partial'?`${stale} consulta(s) con datos antiguos · ${missing} sin respuesta. Actualizá antes de operar.`:dataState==='verified'?'La hora de consulta no garantiza cotización en tiempo real.':'Buscá un activo o actualizá el mercado para consultar sus fuentes.';
+ const detail=dataState==='partial'?`${verified} consultadas · ${refs} de referencia · ${stale} antiguas · ${missing} no disponibles.`:dataState==='verified'?'La hora de consulta no garantiza cotización en tiempo real.':'Buscá un activo o actualizá el mercado para consultar sus fuentes.';
  for(const status of document.querySelectorAll('.radar-data-status')) {
   if(status.dataset.state!==dataState)status.dataset.state=dataState;
   if(status.querySelector('b').textContent!==label)status.querySelector('b').textContent=label;
   if(status.querySelector('span').textContent!==detail)status.querySelector('span').textContent=detail;
  }
+ if($('radarSources')?.open) populateSources(records);
  for(const button of document.querySelectorAll('[data-radar-tool="export"]'))button.disabled=view!=='analysis';
  for(const label of document.querySelectorAll('.rtw-live,.rto-live,.rdc-live')) {
   if(label.textContent!== 'Datos públicos · pueden tener demora')label.textContent='Datos públicos · pueden tener demora';
  }
+}
+const sourceTime=value=>Number.isFinite(value)&&value>0?new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'}).format(value):'Sin consulta válida';
+function populateSources(records) {
+ const list=$('radarSourcesList'); if(!list)return;
+ const ordered=records.slice().sort((a,b)=>(b.checkedAt||b.observedAt||0)-(a.checkedAt||a.observedAt||0)).slice(0,10);
+ const signature=JSON.stringify(ordered);
+ if(list.dataset.snapshot===signature)return;
+ list.dataset.snapshot=signature;list.replaceChildren();
+ if(!ordered.length){const p=document.createElement('p');p.textContent='Todavía no hay consultas en esta sesión.';list.append(p);return;}
+ const labels={verified:'Consultada',reference:'Referencia · sin señal',stale:'Antigua · sin señal',unavailable:'No disponible'};
+ for(const q of ordered){
+   const row=document.createElement('div');row.className='radar-source-row';row.dataset.state=q.state;
+   const label=document.createElement('strong');const path=(q.key||'').split('?')[0];
+   const service=path.startsWith('/api/byma/')?'BYMADATA':path.startsWith('/api/yahoo')?'Yahoo Finance':path.startsWith('/api/binance')?'Binance':path.startsWith('/api/treasury')?'FRED / Treasury':path.includes('fixed-income')?'Renta fija':path.includes('/dashboard/')?'Mercado argentino':'Fuente de mercado';
+   label.textContent=q.source||service;
+   const status=document.createElement('span');status.textContent=labels[q.state]||'No verificada';
+   const time=document.createElement('small');time.textContent=sourceTime(q.observedAt)+(q.fallback&&q.quote==='USD'?' · USD de referencia':'');
+   row.append(label,status,time);list.append(row);
+ }
+}
+function openSources(){
+ let dlg=$('radarSources');
+ if(!dlg){
+   dlg=document.createElement('dialog');dlg.id='radarSources';dlg.className='radar-guide radar-sources';dlg.setAttribute('aria-labelledby','radarSourcesTitle');
+   dlg.innerHTML='<form method="dialog"><header><div><small>CALIDAD DE DATOS</small><h2 id="radarSourcesTitle">Datos y fuentes</h2></div><button aria-label="Cerrar fuentes">Cerrar</button></header></form><p>Últimas consultas de esta sesión. El horario está en Argentina y no indica que la cotización sea en tiempo real. Una fuente alternativa sirve como referencia, no como señal operativa.</p><div id="radarSourcesList" class="radar-source-list"></div>';
+   document.body.append(dlg);
+ }
+ populateSources(window.RadarMarketData?.summary()||[]);dlg.showModal();
 }
 function help() {
  let dialog=$('radarGuide');
@@ -83,7 +113,7 @@ function exportAnalysis() {
  if(typeof state==='undefined'||!state.analyses?.[state.currentKey]){window.radarNotify?.('Abrí un análisis antes de exportar.','warn');return;}
  const analysis=state.analyses[state.currentKey],q=window.RadarMarketData?.quality(analysis.data),valid=window.RadarMarketData?.canSignal(analysis.data,q),plan=computeTradePlan(analysis);
  const number=n=>Number.isFinite(n)?new Intl.NumberFormat('es-AR',{maximumFractionDigits:4}).format(n):'No disponible';
- const lines=['RADAR TÉCNICO · INFORME DE ANÁLISIS',`Activo: ${state.symbol}`,`Mercado: ${state.type}`,`Temporalidad: ${state.tfs?.[state.currentKey]?.label||state.currentKey}`,`Fuente: ${state.source||'No identificada'}`,`Última consulta válida: ${q?.observedAt?new Date(q.observedAt).toLocaleString('es-AR'):'Sin validar'}`,`Última vela: ${analysis.data?.at(-1)?.time?new Date(analysis.data.at(-1).time*1000).toLocaleString('es-AR'):'Sin fecha'}`,`Datos: ${valid?'Consultados; verificar cotización antes de operar':'SIN VALIDAR · señal suspendida'}`,`Precio de referencia: ${number(analysis.c)}`,`Tendencia: ${analysis.trend||'Sin definir'}`,'',`Estado: ${plan?.status||'Sin setup'}`,`Dirección: ${plan?.direction||'Sin setup'}`,`Score técnico: ${number(plan?.score)}/100 (no es probabilidad de ganancia)`,`Zona de entrada: ${number(plan?.entryLow)} – ${number(plan?.entryHigh)}`,`Confirmación: ${number(plan?.trigger)}`,`Stop: ${number(plan?.stop)}`,`Objetivo 1: ${number(plan?.tp1)}`,`Objetivo 2: ${number(plan?.tp2)}`,`Riesgo/beneficio: ${number(plan?.rr1)}`,'','MOTIVOS',...(plan?.why||[]),'',`Próximo paso: ${plan?.action||'Esperar datos suficientes'}`,`Invalidación: ${plan?.invalidation||'Sin idea activa'}`,'','Las condiciones técnicas no garantizan rendimientos. Revisar costos, liquidez y adecuación de la posición.'];
+ const lines=['RADAR TÉCNICO · INFORME DE ANÁLISIS',`Activo: ${state.symbol}`,`Mercado: ${state.type}`,`Temporalidad: ${state.tfs?.[state.currentKey]?.label||state.currentKey}`,`Fuente: ${q?.source||state.source||'No identificada'}${q?.fallback?' · referencia '+(q.quote||'') : ''}`,`Última consulta válida: ${q?.observedAt&&!q?.fallback?sourceTime(q.observedAt):'Sin validar'}`,`Última vela: ${analysis.data?.at(-1)?.time?new Date(analysis.data.at(-1).time*1000).toLocaleString('es-AR'):'Sin fecha'}`,`Datos: ${valid?'Consultados; verificar cotización antes de operar':'SIN VALIDAR · señal suspendida'}`,`Precio de referencia: ${number(analysis.c)}`,`Tendencia: ${analysis.trend||'Sin definir'}`,'',`Estado: ${plan?.status||'Sin setup'}`,`Dirección: ${plan?.direction||'Sin setup'}`,`Score técnico: ${number(plan?.score)}/100 (no es probabilidad de ganancia)`,`Zona de entrada: ${number(plan?.entryLow)} – ${number(plan?.entryHigh)}`,`Confirmación: ${number(plan?.trigger)}`,`Stop: ${number(plan?.stop)}`,`Objetivo 1: ${number(plan?.tp1)}`,`Objetivo 2: ${number(plan?.tp2)}`,`Riesgo/beneficio: ${number(plan?.rr1)}`,'','MOTIVOS',...(plan?.why||[]),'',`Próximo paso: ${plan?.action||'Esperar datos suficientes'}`,`Invalidación: ${plan?.invalidation||'Sin idea activa'}`,'','Las condiciones técnicas no garantizan rendimientos. Revisar costos, liquidez y adecuación de la posición.'];
  const url=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}));
  const link=document.createElement('a');link.href=url;link.download=`radar_${String(state.symbol).replace(/[^A-Za-z0-9_-]/g,'_')}_${state.currentKey}.txt`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -92,6 +122,7 @@ document.addEventListener('click',event=>{
  if(button.dataset.radarView){navigate(button.dataset.radarView);return;}
  const action=button.dataset.radarTool;
  if(action==='help')help();
+ if(action==='sources')openSources();
  if(action==='export')exportAnalysis();
  if(action==='backup'&&typeof exportRadarBackup==='function')exportRadarBackup();
  if(action==='restore')$('importRadarFile')?.click();

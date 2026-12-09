@@ -406,7 +406,10 @@ async function fetchBinance(symbol,interval){
  const r=await fetch(u); if(!r.ok){let t='';try{t=await r.text()}catch{};throw new Error(t||('Binance '+r.status))}
  const a=await r.json();
  if(!Array.isArray(a)||!a.length)throw new Error('Sin datos Binance');
- const out=a.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]}));
+ const n=v=>v==null||v===''?NaN:Number(v);
+ const out=a.map(x=>({time:Math.floor(n(x[0])/1000),open:n(x[1]),high:n(x[2]),low:n(x[3]),close:n(x[4]),volume:n(x[5])}))
+  .filter(x=>[x.time,x.open,x.high,x.low,x.close].every(Number.isFinite)&&x.time>0&&x.low>0&&x.high>=Math.max(x.open,x.close)&&x.low<=Math.min(x.open,x.close));
+ if(out.length<30)throw new Error('Histórico cripto OHLC insuficiente');
  return window.RadarMarketData?.tag(out,{...window.RadarMarketData.quality(r),interval,crypto:true})||out;
 }
 
@@ -751,7 +754,7 @@ function bias(){
 
 function computeTradePlan(a,standalone=false){
  const quality=window.RadarMarketData?.quality(a?.data)||a?.dataQuality;
- if(quality && !window.RadarMarketData.canSignal(a?.data,quality))return{direction:'SIN SETUP',status:'DATOS SIN VALIDAR',score:0,components:{},dataQuality:quality,why:['La fuente no pudo validar datos recientes. El gráfico se conserva sólo como referencia.'],action:'Actualizar los datos antes de evaluar una entrada o salida.',invalidation:'No hay una señal operativa activa.'};
+ if((quality||!standalone) && window.RadarMarketData?.canSignal(a?.data,quality)!==true)return{direction:'SIN SETUP',status:'DATOS SIN VALIDAR',score:NaN,components:{},dataQuality:quality,why:[quality?.fallback?'La serie alternativa puede corresponder a otro mercado o moneda. Se muestra solo como referencia.':'La fuente no pudo validar datos recientes. El gráfico se conserva solo como referencia.'],action:'Actualizar los datos de la fuente original antes de evaluar una entrada o salida.',invalidation:'No hay una señal operativa activa.'};
  const cached=g2CachedTradePlan(a,standalone);if(cached)return cached;
  if(!a||!Number.isFinite(a.c))return null;
  const dir=directionSign(a),why=[],wait=[];

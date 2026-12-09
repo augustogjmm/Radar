@@ -16,3 +16,6 @@ artifacts/
 .cache/
 *.log
 .DS_Store
+
+# Built Cloudflare assets
+/dist-radar/

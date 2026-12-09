@@ -71,7 +71,7 @@
             </div>
             <div class="analysis-price-line">
               <span id="selectedTf" class="analysis-tf-label">1H</span>
-              <span id="lastPrice" class="analysis-last-price">—</span>
+              <span id="lastPrice" class="analysis-last-price">—</span><span id="radarPriceUnit" class="radar-price-unit" hidden>USD</span>
               <span id="changePct" class="analysis-change">—</span>
             </div>
             <div class="asset-meta analysis-time-meta">Consultado: <span id="queryTime">—</span><span class="analysis-meta-sep">•</span>Última vela: <span id="lastCandleTime">—</span></div>
@@ -94,7 +94,8 @@
             </div>
           </div>
         </div>
-        <div id="chart"></div>
+        <div class="radar-chart-toolbar"><div><strong>Precio histórico</strong><span>Velas OHLC · consultá la fuente y la fecha arriba</span></div><button type="button" id="radarResetChart" class="secondary-action" disabled>Restablecer vista</button></div>
+        <div id="chart" role="img" aria-label="Gráfico de velas históricas del activo seleccionado"></div>
         <div class="macd-label">MACD 12 · 26 · 9</div>
         <div id="macd"></div>
         <div class="macd-label">VOLUMEN · comparación con media de 20 períodos</div>
