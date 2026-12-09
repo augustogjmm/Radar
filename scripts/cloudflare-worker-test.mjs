@@ -96,5 +96,5 @@ test('Merval closes are dated and MEP never carries forward a missing exchange r
  assert.equal(first.date,'2026-11-21');assert.equal(first.value,10200/125);assert.equal(first.official,false);
  assert.equal(first.changePct,null);assert.equal(first.bars.length,2);
  const second=mervalMepReference(index,[{date:'2026-11-21',value:125},{date:'2026-11-22',value:125}],'2026-11-23');
- assert.equal(second.changePct,(10210/10200-1)*100);
+ assert.ok(Math.abs(second.changePct-(10210/10200-1)*100)<1e-10);
 });
