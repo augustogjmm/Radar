@@ -1161,9 +1161,10 @@ async function fetchBatch(force=false){
     const stamp=Date.now(),fresh=force?'1':'0';
     const dailyUrl=`/api/yahoo-batch?symbols=${encodeURIComponent(symbols.join(','))}&range=6mo&interval=1d&fresh=${fresh}&_=${stamp}`;
     const intraUrl=`/api/yahoo-batch?symbols=${encodeURIComponent(intradaySymbols.join(','))}&range=5d&interval=15m&fresh=${fresh}&_=${stamp}`;
-    const [dailyRes,intraRes]=await Promise.all([
+    const [dailyRes,intraRes,mervalRes]=await Promise.all([
       fetch(dailyUrl,{cache:'no-store',signal:ctrl.signal}),
-      fetch(intraUrl,{cache:'no-store',signal:ctrl.signal}).catch(()=>null)
+      fetch(intraUrl,{cache:'no-store',signal:ctrl.signal}).catch(()=>null),
+      fetch('/api/byma/merval-ars?fresh='+fresh,{cache:'no-store',signal:ctrl.signal}).catch(()=>null)
     ]);
     if(!dailyRes.ok)throw new Error(`Mercado HTTP ${dailyRes.status}`);
     // Query local BYMA universes sequentially. Open BYMADATA is considerably
@@ -1175,6 +1176,10 @@ async function fetchBatch(force=false){
     for(const x of (j.items||[])){
       const bars=(x.bars||[]).map(b=>({time:num(b.time),open:num(b.open),high:num(b.high),low:num(b.low),close:num(b.close),volume:num(b.volume)})).filter(b=>Number.isFinite(b.time)&&Number.isFinite(b.close));
       state.markets.set(String(x.symbol),{dataQuality:window.RadarMarketData?.quality(x),ok:!!x.ok,last:num(x.last),changePct:num(x.changePct),volume:num(x.volume),bars,source:x.source||j.source||'Yahoo Finance',time:num(x.time),error:x.error||''});
+    }
+    if(!recentMarketBar(state.markets.get('^MERV'))||state.markets.get('^MERV')?.bars?.length<22){
+      const mq=window.RadarMarketData?.quality(mervalRes),m=mervalRes?.ok&&mq?.state==='verified'?await mervalRes.json().catch(()=>null):null;
+      if(m?.endOfDay===true&&m.bars?.length>=22)state.markets.set('^MERV',{...m,dataQuality:mq});
     }
     if(intraRes?.ok){
       const intraday=await intraRes.json();

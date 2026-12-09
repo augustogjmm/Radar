@@ -1,5 +1,5 @@
 import {krakenHost,krakenMinutes,krakenPair,krakenBars,krakenUniverse} from '../cloudflare/kraken-market.mjs';
-import {IAMC_URL,parseSovereignReference} from '../cloudflare/sovereign-reference.mjs';
+import {IAMC_URL,parseSovereignReference,parseMervalCloses,mervalMepReference} from '../cloudflare/sovereign-reference.mjs';
 const UA='Mozilla/5.0 RadarTecnico/5.0';
 const BYMA='https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free';
 const BINANCE_PUBLIC='https://data-api.binance.vision';
@@ -675,38 +675,17 @@ async function localRates(){
   const values=[caucion,tamar,badlar,tm20||deposit30,cer,uva],available=values.filter(Boolean).length;
   return {source:available?'BCRA API v4.0 · BYMA · ArgentinaDatos':'Fuentes oficiales no disponibles',updated:new Date().toISOString(),available,caucion,tamar,badlar,tm20,deposit30,cer,uva};
 }
+let recentMerval=null;
+async function mervalArs(){
+  const date=arDate();
+  if(recentMerval?.date===date&&Date.now()-recentMerval.receivedAt<15*60e3)return recentMerval.result;
+  const raw=await request(IAMC_URL,{timeout:12000,headers:{accept:'text/html'}});
+  const result=parseMervalCloses(raw,date);
+  recentMerval={date,receivedAt:Date.now(),result};return result;
+}
 async function mervalUsd(){
-  let value=null,changePct=null,source='',date='';
-  try{
-    const from=Math.floor((Date.now()-20*86400000)/1000),to=Math.floor((Date.now()+86400000)/1000);
-    const j=await getJson(BYMA+'/chart/index-historical-series/history?symbol=SPMERVDT&resolution=D&from='+from+'&to='+to,{timeout:15000});
-    const ts=Array.isArray(j?.t)?j.t:[],cl=Array.isArray(j?.c)?j.c:[],bars=[];
-    for(let i=0;i<Math.min(ts.length,cl.length);i++){const c=num(cl[i]);if(c!==null)bars.push({time:Number(ts[i]),close:c})}
-    const q=bars.at(-1),p=bars.length>1?bars.at(-2):null;
-    if(q){
-      value=q.close;
-      changePct=p&&p.close?(q.close/p.close-1)*100:null;
-      date=new Date(q.time*1000).toISOString().slice(0,10);
-      source='Open BYMADATA · SPMERVDT';
-    }
-  }catch{}
-  if(value===null||value<=0){
-    try{
-      const t=plain(await request('https://www.byma.com.ar/',{timeout:9000,headers:{accept:'text/html,*/*'}})),m=t.match(/S&P\s+Merval\s+USD\s+([0-9\.,]+)\s+([+-]?[0-9\.,]+)/i);
-      if(m){value=num(m[1]);changePct=num(m[2]);source='BYMA · SPMERVDT';date=arDate()}
-    }catch{}
-  }
-  if(value===null||value<=0){
-    const u=new URL('https://radar.local/api/yahoo');u.searchParams.set('symbol','^MERV');u.searchParams.set('range','5d');u.searchParams.set('interval','1d');
-    const q=compactYahooChart('^MERV',await yahoo(u),'Yahoo Finance'),fx=await fxCurrent(),mep=num(fx?.fx?.mep?.venta),mepChg=num(fx?.fx?.mep?.changePct);
-    if(q.ok&&mep!==null&&mep>0){
-      value=q.last/mep;
-      changePct=q.changePct!==null&&mepChg!==null?(((1+q.changePct/100)/(1+mepChg/100))-1)*100:q.changePct;
-      source='Proxy ^MERV / MEP · Yahoo + DolarApi';date=arDate();
-    }
-  }
-  if(value===null||value<=0)throw new Error('SPMERVDT no disponible');
-  return {value,changePct,symbol:'SPMERVDT',name:'S&P Merval USD (MEP)',source,date,updated:new Date().toISOString(),official:/BYMA/.test(source)&&!/Proxy/.test(source)};
+  const [index,fx]=await Promise.all([mervalArs(),history('mep',1200)]);
+  return mervalMepReference(index,fx,arDate());
 }
 async function ecoBond(url){
   const ticker=String(url.searchParams.get('ticker')||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -897,6 +876,7 @@ async function handler(req,res,context={}){
     if(p==='/api/alphavantage/fundamentals')return send(res,200,{available:false,source:'Alpha Vantage',reason:'API key no configurada en Radar Web'});
     if(p==='/api/finviz')return send(res,200,{available:false,source:'Finviz',reason:'Scraping deshabilitado en runtime serverless'});
     if(p==='/api/yahoo/fundamentals')return send(res,200,{available:false,source:'Yahoo',reason:'Fundamentales avanzados no disponibles en este endpoint web'});
+    if(p==='/api/byma/merval-ars')return send(res,200,await mervalArs());
     if(p==='/api/byma/merval-usd')return send(res,200,await mervalUsd());
     if(p==='/api/g2/features')return send(res,200,{marketData:true,webRuntime:true,version:'5.3.0',phase:'12A',technical:false,fixedIncome:false,portfolio:false,risk:false,opportunity:false,advisor:false});
     return send(res,404,{error:'NOT_FOUND',path:p});

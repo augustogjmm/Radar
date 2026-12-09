@@ -9,7 +9,7 @@ El primer uso tiene que responder **qué se está moviendo, qué indicadores coi
 | Área publicada | Comportamiento que se conserva o mejora | Control |
 | --- | --- | --- |
 | Mercado y regiones | Pulso en rueda, 5 y 21 ruedas; evidencia y lectura condicional separadas. S&P 500 y Nasdaq deben compartir las fechas. El usuario mantiene el mapa y el detalle regional, con la marca original. | Casos de dato incompleto, antiguo, divergencia, cautela y evidencia coincidente. |
-| Mercado argentino | Merval en pesos y en USD MEP solo cuando hay dólar histórico para las dos fechas. Riesgo país por separado, con fecha. Los semáforos sin base suficiente no se llaman neutros. | Cierre fijo y MEP en +10%; y caso con dato faltante. |
+| Mercado argentino | Merval en pesos con respaldo de cierres BYMA/IAMC. La conversión a MEP es una referencia, no el índice oficial: exige dólar histórico de la misma fecha y no usa el MEP de hoy para cierres anteriores. Riesgo país por separado, con fecha. Los semáforos sin base suficiente no se llaman neutros. | Cierre fijo y MEP en +10%, fechas omitidas y fuentes con datos vencidos. |
 | Oportunidades | Navegación, filtros por clase y ficha. Se distingue un candidato ordenado por criterio técnico de una recomendación. | Navegación y selección de filtro; ir de mercados a una ficha. |
 | Escáner | Se conservan universos, filtros y temporalidades. | Pipeline de BTC, SPY, GGAL y AAPL CEDEAR; no valida éxito económico de una estrategia. |
 | Renta fija | Se mantienen familias, moneda y horizonte. Curva de soberanos como referencia de cierre informada, no como cotización operable. | Cotizaciones e históricos cuando la fuente los provee; fecha y moneda visibles en la curva. |

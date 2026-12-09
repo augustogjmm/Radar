@@ -79,3 +79,22 @@ test('Kraken exchange candles keep the requested USDT pair and verified source',
   assert.throws(()=>krakenBars({error:[],result:{XBTUSD:[]}},'XBTUSDT'),/par solicitado/);
  }finally{globalThis.fetch=original;}
 });
+
+test('Merval closes are dated and MEP never carries forward a missing exchange rate',async()=>{
+ const {parseMervalCloses,mervalMepReference}=await import('../cloudflare/sovereign-reference.mjs');
+ const dates=Array.from({length:22},(_,i)=>'2026-11-'+String(i+1).padStart(2,'0'));
+ const values=dates.map((_,i)=>10000+i*10),asOf=dates.at(-1),latest=values.at(-1);
+ const mer={f:dates,ars:values,st:{ars:{fecha:asOf,ult:latest}},fecha:asOf,ult:latest};
+ const wrap=m=>'<script id="payload" type="application/json">'+JSON.stringify({mer:m})+'</script>';
+ const index=parseMervalCloses(wrap(mer),'2026-11-23');
+ assert.equal(index.asOf,asOf);assert.equal(index.endOfDay,true);assert.equal(index.bars.length,22);
+ assert.deepEqual(Object.keys(index.bars.at(-1)),['date','time','close']);
+ assert.throws(()=>parseMervalCloses(wrap(mer),'2026-11-30'),/fecha/);
+ assert.throws(()=>parseMervalCloses(wrap({...mer,ult:500}),'2026-11-23'),/insuficientes/);
+ assert.throws(()=>parseMervalCloses(wrap(mer),'2026-11-21'),/fecha/);
+ const first=mervalMepReference(index,[{date:'2026-11-19',value:100},{date:'2026-11-21',value:125},{date:'2026-11-23',value:10}],'2026-11-23');
+ assert.equal(first.date,'2026-11-21');assert.equal(first.value,10200/125);assert.equal(first.official,false);
+ assert.equal(first.changePct,null);assert.equal(first.bars.length,2);
+ const second=mervalMepReference(index,[{date:'2026-11-21',value:125},{date:'2026-11-22',value:125}],'2026-11-23');
+ assert.equal(second.changePct,(10210/10200-1)*100);
+});

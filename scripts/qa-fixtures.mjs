@@ -62,6 +62,12 @@ await page.route('**/*',async route=>{
   if(u.pathname==='/api/binance')return route.fulfill({status:200,contentType:'application/json',headers:{'x-radar-source':'Kraken Spot','x-radar-quote':'PAIR','x-radar-fallback':'0'},body:JSON.stringify(binancePayload(hourly))});
   if(u.pathname==='/api/yahoo')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(yahooPayload(u.searchParams.get('interval')==='1wk'?daily:hourly))});
   if(u.pathname==='/api/yahoo-batch')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(yahooBatchPayload(u))});
+  if(u.pathname==='/api/byma/merval-ars'||u.pathname==='/api/byma/merval-usd'){
+    const bars=daily.map(b=>({time:b.time,date:new Date(b.time*1000).toISOString().slice(0,10),close:b.close}));
+    const q=bars.at(-1),d=(q.close/bars.at(-2).close-1)*100;
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,available:true,date:q.date,asOf:q.date,
+     source:'Cierres BYMA / IAMC fixture',endOfDay:true,reference:u.pathname.endsWith('-usd'),official:false,last:q.close,value:q.close,changePct:d,bars})});
+  }
   if(u.pathname==='/api/byma/equities')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(bymaEquitiesFixture)});
   if(u.pathname==='/api/byma/cedears')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(bymaCedearsFixture)});
   if(u.pathname==='/api/cedear/programs')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(cedearProgramsFixture)});

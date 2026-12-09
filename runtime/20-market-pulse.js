@@ -17,13 +17,13 @@ const days=(a,b)=>(Date.parse(b)-Date.parse(a))/864e5;
 function obs(m,n,formatter,unit,now){
  if(!m?.ok||m.dataQuality?.state!=='verified'||!f(m.dataQuality.observedAt)||!f(m.dataQuality.ttl)||now-m.dataQuality.observedAt>m.dataQuality.ttl||m.dataQuality.observedAt>now+30000)return null;
  const byDate=new Map();
- for(const x of (m.bars||[]))if(f(x.time)&&x.time>0&&x.time*1000<=now+120000&&f(x.close)&&x.close>0)byDate.set(formatter.format(new Date(x.time*1000)),x.close);
+ for(const x of (m.bars||[]))if(f(x.time)&&x.time>0&&x.time*1000<=now+120000&&f(x.close)&&x.close>0)byDate.set(m.endOfDay&&asDate(x.date)?x.date:formatter.format(new Date(x.time*1000)),x.close);
  const points=[...byDate].sort(([a],[b])=>a.localeCompare(b));
  const b=points.at(-1),a=points.at(-1-n);
  if(!a||!b)return null;
  const lag=days(b[0],formatter.format(new Date(now)));
  if(!f(lag)||lag<0||lag>4)return null;
- return {asOf:b[0],from:a[0],value:b[1],prev:a[1],delta:unit==='%'?(b[1]/a[1]-1)*100:(b[1]-a[1])*(unit==='pb'?100:1),unit,source:m.source||'Fuente sin identificar',lag,session:lag===0?'rueda de hoy · puede estar en curso':'última rueda disponible'};
+ return {asOf:b[0],from:a[0],value:b[1],prev:a[1],delta:unit==='%'?(b[1]/a[1]-1)*100:(b[1]-a[1])*(unit==='pb'?100:1),unit,source:m.source||'Fuente sin identificar',lag,session:m.endOfDay===true?'último cierre publicado':lag===0?'rueda de hoy · puede estar en curso':'última rueda disponible'};
 }
 function evidence(marketFor,fx,risk,key='day',now=Date.now()){
  const h=horizons[key]||horizons.day,indicators=Object.fromEntries(defs.map(([id,label,unit,fmt])=>[id,{label,q:obs(marketFor(id),h.n,fmt,unit,now)}]));
@@ -82,9 +82,9 @@ function render(){
  host.querySelector('[data-pulse-next]').textContent=q.next;
  host.querySelector('[data-pulse-stamp]').textContent=q.asOf?`${dayspan(q.prior)} al ${dayspan(q.asOf)} · ${q.aligned}/5 referencias globales comparables`:'Esperando ruedas comparables';
  const m=q.indicators.merval.q, p=q.local.riskPoint;
- const native=m?signed(m.delta,'%')+' · '+dayspan(m.asOf):'Sin período verificado';
+ const native=m?signed(m.delta,'%')+' · '+dayspan(m.asOf)+' · '+m.session:'Sin período verificado';
  const local=host.querySelector('[data-pulse-local]');
- local.textContent=m?`Merval en pesos: ${native}. ${f(q.local.realLocal)?'En USD MEP: '+signed(q.local.realLocal,'%')+' en las mismas ruedas.':'Sin MEP histórico comparable para convertir ese período.'}`:'Sin serie local suficiente para esta ventana.';
+ local.textContent=m?`Merval en pesos: ${native}. ${f(q.local.realLocal)?'Convertido a MEP: '+signed(q.local.realLocal,'%')+' en las mismas ruedas.':'Sin MEP histórico comparable para convertir ese período.'}`:'Sin serie local suficiente para esta ventana.';
  const risk=host.querySelector('[data-pulse-risk]');
  risk.textContent=p?`Riesgo país: ${integer.format(p.value)} pb · ${dayspan(p.asOf)} · ${p.source}.`:'Riesgo país sin observación reciente verificable.';
  for(const [id,{label,q:e}] of Object.entries(q.indicators)){

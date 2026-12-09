@@ -4,13 +4,13 @@
 const transport = window.fetch.bind(window);
 const STORE = 'radar_market_cache_v2', MAX_BYTES = 2500000, MAX_ENTRIES = 24;
 const cache = new Map(), pending = new Map(), qualities = new WeakMap(), records = new Map();
-const marketPath = /^\/api\/(?:yahoo(?:-batch)?|binance(?:\/universe)?|byma\/(?:history|scan-history|quote|equities|cedears|cedears-analysis|fixed-income)|dashboard\/(?:fx-current|history|inflation-current|risk)|fixed-income\/curve|local-rates|treasury(?:-curve|-series|-official-series))$/;
+const marketPath = /^\/api\/(?:yahoo(?:-batch)?|binance(?:\/universe)?|byma\/(?:history|scan-history|quote|equities|cedears|cedears-analysis|fixed-income|merval-(?:ars|usd))|dashboard\/(?:fx-current|history|inflation-current|risk)|fixed-income\/curve|local-rates|treasury(?:-curve|-series|-official-series))$/;
 const ignored = new Set(['_', 'ts', 'fresh', 'quiet']);
 function keyOf(url) {
  const params = [...url.searchParams].filter(([key]) => !ignored.has(key)).sort(([a,av],[b,bv]) => a.localeCompare(b) || av.localeCompare(bv));
  return url.pathname + '?' + new URLSearchParams(params);
 }
-function ttl(url) { return /history|yahoo|treasury|curve|local-rates/.test(url.pathname) ? 300000 : 60000; }
+function ttl(url) { return /history|yahoo|treasury|curve|local-rates|merval/.test(url.pathname) ? 300000 : 60000; }
 function usable(data) {
  if (!data || data.error || data.ok === false) return false;
  if (Array.isArray(data)) return data.length > 0;

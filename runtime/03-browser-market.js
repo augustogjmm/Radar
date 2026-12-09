@@ -124,8 +124,8 @@ const MARKET_ASSETS=[
  {id:'vix',group:'Índices',name:'VIX',symbol:'^VIX',unit:'pts',decimals:2,summary:true},
 
  // ARGENTINA / LATAM
- {id:'merval',group:'Índices',name:'MERVAL $',symbol:'^MERV',unit:'pts ARS',decimals:0},
- {id:'merval_usd',group:'Índices',name:'S&P Merval USD (MEP)',symbol:'SPMERVDT',unit:'pts USD',decimals:2,summary:true,intraday:false,lineOnly:true,sourceType:'byma-merval-usd',sourceLabel:'BYMA'}, 
+ {id:'merval',group:'Índices',name:'Merval en pesos',symbol:'^MERV',unit:'pts ARS',decimals:0,intraday:false,lineOnly:true,sourceType:'byma-merval-ars',sourceLabel:'BYMA / IAMC · cierres'},
+ {id:'merval_usd',group:'Índices',name:'Merval convertido a MEP',symbol:'ARS ÷ MEP',unit:'pts USD',decimals:2,summary:true,intraday:false,lineOnly:true,sourceType:'byma-merval-usd',sourceLabel:'BYMA / IAMC + ArgentinaDatos'},
  {id:'bovespa',group:'Índices',name:'IBOVESPA Brasil',symbol:'^BVSP',unit:'pts',decimals:0},
  {id:'ipc_mex',group:'Índices',name:'IPC México',symbol:'^MXX',unit:'pts',decimals:2},
 
@@ -239,7 +239,7 @@ function loadMarketCache(){
    const obj=JSON.parse(raw);
    if(!obj||!obj.savedAt||Date.now()-obj.savedAt>12*60*60*1000)return;
    Object.entries(obj.items||{}).forEach(([k,v])=>{
-     if(v&&Number.isFinite(Number(v.last)))marketBoardData.set(k,v);
+     if(!['merval','merval_usd'].includes(k)&&v&&Number.isFinite(Number(v.last)))marketBoardData.set(k,v);
    });
  }catch{}
 }
@@ -700,37 +700,29 @@ function unixArDate(ts){
    }).format(new Date(Number(ts)*1000));
  }catch{return''}
 }
+async function fetchMervalArsQuote(force=false){
+ const r=await fetch('/api/byma/merval-ars?fresh='+(force?'1':'0'),{cache:'no-store'});
+ if(!r.ok||window.RadarMarketData?.quality(r)?.state==='stale')return null;
+ const j=await r.json(),age=(Date.parse(radarLocalDate())-Date.parse(j?.date))/864e5;
+ return j?.endOfDay===true&&dashValid(j.last)&&j.last>0&&age>=0&&age<=7?{...j,value:j.last}:null;
+}
+const isMervalReference=asset=>['byma-merval-ars','byma-merval-usd'].includes(asset?.sourceType);
+async function mervalEntry(asset,force=false){
+ const q=asset.sourceType==='byma-merval-ars'?await fetchMervalArsQuote(force):await fetchMervalUsdOfficialQuote(force);
+ if(!q)throw new Error('No se pudo verificar un cierre del Merval');
+ return {last:q.value,changePct:dashNum(q.changePct),lastTime:q.bars.at(-1).time,asOf:q.date,endOfDay:true,
+  trend:snapshotDirection({changePct:dashNum(q.changePct)}),source:q.source,bars:[]};
+}
 async function fetchMervalUsdOfficialQuote(force=false){
- if(!force&&mervalUsdQuoteCache)return mervalUsdQuoteCache;
+ if(!force&&mervalUsdQuoteCache&&Date.now()-mervalUsdQuoteCache.checkedAt<300000&&mervalUsdQuoteCache.readDate===radarLocalDate())return mervalUsdQuoteCache;
  try{
-   const j=await queuedLocalJson('/api/byma/merval-usd',12000);
-   if(j&&dashValid(j.value)){mervalUsdQuoteCache=j;return j}
- }catch(e){console.warn('SPMERVDT oficial',e)}
-
- // Fallback transparente: ^MERV / MEP. Usa los mismos datos ya visibles en Radar.
- try{
-   let merv=marketBoardData.get('merval');
-   let mervLast=marketEntryValid(merv)?Number(merv.last):NaN;
-   let mervChg=marketEntryValid(merv)?Number(merv.changePct):NaN;
-   if(!Number.isFinite(mervLast)){
-     const bars=await fetchMarketBars('^MERV','1d','5d',15000,force),last=bars.at(-1),prev=bars.length>1?bars.at(-2):null;
-     mervLast=Number(last?.close);
-     mervChg=prev&&Number(prev.close)?(mervLast/Number(prev.close)-1)*100:NaN;
+   const r=await fetch('/api/byma/merval-usd?fresh='+(force?'1':'0'),{cache:'no-store'});
+   if(!r.ok||window.RadarMarketData?.quality(r)?.state==='stale')return null;
+   const j=await r.json(),today=radarLocalDate(),age=(Date.parse(today)-Date.parse(j?.date))/864e5;
+   if(j?.reference===true&&j.endOfDay===true&&dashValid(j.value)&&j.value>0&&age>=0&&age<=7){
+     mervalUsdQuoteCache={...j,checkedAt:Date.now(),readDate:today};return mervalUsdQuoteCache;
    }
-
-   let mep=dashboardData?.fx?.mep||{};
-   if(!dashValid(mep.venta)){
-     const fx=await fetchJsonTimeout('/api/dashboard/fx-current?fresh=1&_='+Date.now(),12000);
-     if(fx?.fx?.mep)mep=fx.fx.mep;
-   }
-   const mepVenta=dashNum(mep.venta),mepChg=dashNum(mep.changePct);
-   if(Number.isFinite(mervLast)&&Number.isFinite(mepVenta)&&mepVenta>0){
-     const value=mervLast/mepVenta;
-     const changePct=Number.isFinite(mervChg)&&Number.isFinite(mepChg)?(((1+mervChg/100)/(1+mepChg/100))-1)*100:mervChg;
-     const j={value,changePct,symbol:'SPMERVDT',name:'S&P Merval USD (MEP)',source:'Proxy ^MERV / MEP · Radar',official:false,updated:new Date().toISOString()};
-     mervalUsdQuoteCache=j;return j;
-   }
- }catch(e){console.warn('SPMERVDT proxy',e)}
+ }catch(e){console.warn('Merval convertido a MEP',e)}
  return null;
 }
 function weeklyCloseFromDaily(bars){
@@ -745,37 +737,11 @@ function weeklyCloseFromDaily(bars){
  return [...map.values()];
 }
 async function fetchMervalUsdSeries(range='1y',interval='1d',force=false){
- // Historial gratuito orientativo: S&P Merval ARS / MEP diario.
- // No se convierte en vela OHLC porque no existe OHLC oficial gratuito de SPMERVDT.
- const [merv,mepPayload,official]=await Promise.all([
-   fetchMarketBars('^MERV','1d',range,10000,force),
-   fetchJsonTimeout(`/api/dashboard/history?series=mep&fresh=${force?'1':'0'}&_=${Date.now()}`,16000),
-   fetchMervalUsdOfficialQuote(force)
- ]);
- const mep=(Array.isArray(mepPayload?.rows)?mepPayload.rows:[])
-   .map(x=>({date:String(x.date||'').slice(0,10),value:dashNum(x.value)}))
-   .filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.date)&&Number.isFinite(x.value)&&x.value>0)
-   .sort((a,b)=>a.date.localeCompare(b.date));
- if(!mep.length)throw new Error('Sin histórico MEP para construir la serie USD');
-
- let p=0,lastMep=NaN;
- const out=[];
- for(const b of merv){
-   const date=unixArDate(b.time);
-   while(p<mep.length&&mep[p].date<=date){lastMep=mep[p].value;p++}
-   if(!Number.isFinite(lastMep)||lastMep<=0)continue;
-   const close=Number(b.close)/lastMep;
-   if(Number.isFinite(close))out.push({time:b.time,close,open:close,high:close,low:close,volume:0});
- }
- if(out.length<2)throw new Error('Histórico Merval USD insuficiente');
-
- if(official&&dashValid(official.value)){
-   const today=radarLocalDate();
-   const last=out.at(-1);
-   if(unixArDate(last.time)===today){
-     last.close=dashNum(official.value);last.open=last.high=last.low=last.close;
-   }
- }
+ // Same source as the reference quote. Close-only, never padded with artificial candles.
+ const quote=await fetchMervalUsdOfficialQuote(force),days={'5d':5,'1mo':31,'3mo':93,'6mo':186,'1y':366,'2y':732,'5y':1830}[range]||366;
+ const cutoff=Date.now()-days*864e5;
+ const out=(quote?.bars||[]).filter(b=>Number.isFinite(b.time)&&b.time*1000>=cutoff&&Number.isFinite(b.close)&&b.close>0);
+ if(out.length<2)throw new Error('No hay suficientes cierres del Merval y del MEP con la misma fecha');
  return interval==='1wk'?weeklyCloseFromDaily(out):out;
 }
 async function fetchFredYieldBars(asset,interval='1d',range='1y',timeout=30000,force=false){
@@ -817,6 +783,12 @@ async function fetchTreasuryOfficialYieldBars(asset,interval='1d',range='1y',tim
 
 async function fetchMarketAssetBars(asset,interval='1d',range='6mo',timeout=8500,force=false){
  if(asset?.sourceType==='byma-merval-usd')return fetchMervalUsdSeries(range,interval,force);
+ if(asset?.sourceType==='byma-merval-ars'){
+   const q=await fetchMervalArsQuote(force),days=range==='5y'?1830:366,cutoff=Date.now()-days*864e5;
+   const bars=(q?.bars||[]).filter(b=>b.time*1000>=cutoff);
+   if(bars.length<2)throw new Error('Histórico de cierres ARS insuficiente');
+   return interval==='1wk'?weeklyCloseFromDaily(bars):bars;
+ }
  if(asset?.sourceType==='treasury-official-yield')return fetchTreasuryOfficialYieldBars(asset,interval,range,Math.max(timeout,35000),force);
  if(asset?.sourceType==='fred-yield')return fetchFredYieldBars(asset,interval,range,Math.max(timeout,30000),force);
  return fetchMarketBars(asset.symbol,interval,range,timeout,force);
@@ -1089,11 +1061,7 @@ async function marketMapLimit(items,limit,worker){
 
 
 async function fetchMarketSnapshot(asset,timeout=60000){
- if(asset?.sourceType==='byma-merval-usd'){
-   const q=await fetchMervalUsdOfficialQuote(false);
-   if(q&&dashValid(q.value))return{last:dashNum(q.value),changePct:dashValid(q.changePct)?dashNum(q.changePct):NaN,lastTime:Math.floor(Date.now()/1000),source:q.source||'BYMA',bars:[]};
-   throw new Error('S&P Merval USD no disponible');
- }
+ if(isMervalReference(asset))return mervalEntry(asset);
  const bars=await fetchMarketBars(asset.symbol,'1d','6mo',timeout);
  const last=bars.at(-1),prev=bars.length>1?bars.at(-2):null;
  return{last:Number(last.close),changePct:prev&&Number(prev.close)!==0?(Number(last.close)/Number(prev.close)-1)*100:NaN,lastTime:Number(last.time),source:'Yahoo Finance · motor v55',bars};
@@ -1131,7 +1099,7 @@ function marketVisibleAssets(){
 
 
 function marketEntryValid(entry){
- return !!entry && !entry.error && Number.isFinite(Number(entry.last));
+ return !!entry && !entry.error && Number.isFinite(Number(entry.last))&&(!entry.endOfDay||((Date.parse(radarLocalDate())-Date.parse(entry.asOf))/864e5>=0&&(Date.parse(radarLocalDate())-Date.parse(entry.asOf))/864e5<=7));
 }
 function commitMarketEntry(asset,entry,reason=''){
  if(!asset||!entry||!Number.isFinite(Number(entry.last)))return null;
@@ -1187,7 +1155,7 @@ function marketCardHtml(asset,entry){
      <div class="market-card-value">${marketFmt(asset,entry.last)} <span class="market-card-unit">${asset.unit}</span></div>
      <div class="market-card-change ${ck}">${arrow} ${Number.isFinite(ch)?(ch>=0?'+':'')+ch.toFixed(2)+'%':'—'}</div>
      <div class="market-card-trend">Lectura: <b class="${tr.key}">${tr.label}</b></div>
-     <div class="market-card-foot">${escapeHtml(marketSourceLabel(asset,entry))} · ${entry.lastTime?fmtDateTimeUnix(entry.lastTime):'—'}${marketBadge(entry)}${loading?' · actualizando…':''}</div></div>`;
+     <div class="market-card-foot">${escapeHtml(marketSourceLabel(asset,entry))} · ${entry.endOfDay&&entry.asOf?'cierre del '+escapeHtml(entry.asOf):entry.lastTime?fmtDateTimeUnix(entry.lastTime):'—'}${marketBadge(entry)}${loading?' · actualizando…':''}</div></div>`;
  }
  if(entry?.error)return `<div class="market-card" data-market-id="${asset.id}"><div class="market-card-group">${asset.group}</div><div class="market-card-name">${asset.name}</div><div class="market-card-symbol">${asset.symbol}</div><div class="market-card-error">Dato momentáneamente no disponible.<br><b>Hacé clic para abrir el gráfico y reintentar.</b></div></div>`;
  return `<div class="market-card" data-market-id="${asset.id}">
@@ -1214,21 +1182,12 @@ function updateMarketBoardStatus(prefix=''){
 async function loadOneMarketCard(asset,force=false){
  if(!asset)return null;
  const existing=marketBoardData.get(asset.id);
- if(!force&&marketEntryValid(existing))return existing;
+ if(!force&&marketEntryValid(existing)&&!isMervalReference(asset))return existing;
  markMarketLoading(asset.id);
  renderMarketBoard();
  try{
-   if(asset.sourceType==='byma-merval-usd'){
-     const q=await fetchMervalUsdOfficialQuote(force);
-     if(!q||!dashValid(q.value))throw new Error('SPMERVDT no disponible');
-     const entry=commitMarketEntry(asset,{
-       bars:[],
-       last:dashNum(q.value),
-       changePct:dashValid(q.changePct)?dashNum(q.changePct):NaN,
-       lastTime:Math.floor(Date.now()/1000),
-       trend:snapshotDirection({changePct:dashNum(q.changePct)}),
-       source:q.source||'BYMA'
-     },'tarjeta');
+   if(isMervalReference(asset)){
+     const entry=commitMarketEntry(asset,await mervalEntry(asset,force),'cierre');
      renderMarketBoard();updateMarketBoardStatus();return entry;
    }
    const bars=await fetchMarketAssetBars(asset,'1d','1y',60000,force);
@@ -1250,7 +1209,7 @@ function renderMarketBoard(){
 async function loadMarketBoard(force=false){
  if(marketBoardLoading)return;
  const assets=marketVisibleAssets();
- const targets=force?assets:assets.filter(a=>!marketEntryValid(marketBoardData.get(a.id)));
+ const targets=force?assets:assets.filter(a=>isMervalReference(a)||!marketEntryValid(marketBoardData.get(a.id)));
 
  if(!targets.length){
    renderMarketBoard();
@@ -1266,17 +1225,8 @@ async function loadMarketBoard(force=false){
 
  await marketMapLimit(targets,6,async asset=>{
    try{
-     if(asset.sourceType==='byma-merval-usd'){
-       const q=await fetchMervalUsdOfficialQuote(force);
-       if(!q||!dashValid(q.value))throw new Error('SPMERVDT no disponible');
-       commitMarketEntry(asset,{
-         bars:[],
-         last:dashNum(q.value),
-         changePct:dashValid(q.changePct)?dashNum(q.changePct):NaN,
-         lastTime:Math.floor(Date.now()/1000),
-         trend:snapshotDirection({changePct:dashNum(q.changePct)}),
-         source:q.source||'BYMA'
-       },'precarga');
+     if(isMervalReference(asset)){
+       commitMarketEntry(asset,await mervalEntry(asset,force),'cierre');
      }else{
        const bars=await fetchMarketAssetBars(asset,'1d','1y',60000,force);
        commitMarketBars(asset,bars,asset.sourceLabel||'Yahoo Finance · precarga','1d');
@@ -1340,27 +1290,16 @@ async function openMarketAsset(id,tf='1d'){
    else renderMarketCandleChart(asset,bars,cfg);
 
    const last=bars.at(-1),prev=bars.length>1?bars.at(-2):null;
-   let p=prev&&prev.close?(last.close/prev.close-1)*100:NaN;
-   let value=last.close;
-
-   // FUENTE DE VERDAD ÚNICA:
-   // si el gráfico consiguió barras válidas, la tarjeta adopta ese dato inmediatamente.
-   commitMarketBars(asset,bars,asset.sourceLabel||'Yahoo Finance · gráfico',tf);
-   renderMarketBoard();
-   updateMarketBoardStatus('Dato confirmado por gráfico');
-
-   if(asset.sourceType==='byma-merval-usd'){
-     const q=await fetchMervalUsdOfficialQuote(false);
-     if(q&&dashValid(q.value)){value=dashNum(q.value);if(dashValid(q.changePct))p=dashNum(q.changePct)}
+   let p=prev&&prev.close?(last.close/prev.close-1)*100:NaN,value=last.close,stamp='';
+   if(isMervalReference(asset)){
+     const q=await mervalEntry(asset);
+     commitMarketEntry(asset,{...q,bars},'cierre publicado');
+     value=q.last;p=q.changePct;stamp=' · cierre del '+q.asOf;
+   }else{
+     commitMarketBars(asset,bars,asset.sourceLabel||'Yahoo Finance · gráfico',tf);
    }
-
-   if(asset.sourceType==='byma-merval-usd'){
-     const old=marketBoardData.get(asset.id)||{};
-     commitMarketEntry(asset,{...old,last:Number(value),changePct:Number(p),lastTime:Number(last.time),source:'BYMA / SPMERVDT'},'gráfico BYMA');
-     renderMarketBoard();updateMarketBoardStatus('Dato confirmado por gráfico');
-   }
-
-   $('marketDetailPrice').textContent=`${marketFmt(asset,value)} ${asset.unit}${Number.isFinite(p)?` · ${p>=0?'▲ +':'▼ '}${p.toFixed(2)}%`:''}`;
+   renderMarketBoard();updateMarketBoardStatus('Dato confirmado por gráfico');
+   $('marketDetailPrice').textContent=`${marketFmt(asset,value)} ${asset.unit}${Number.isFinite(p)?` · ${p>=0?'▲ +':'▼ '}${p.toFixed(2)}%`:''}${stamp}`;
  }catch(e){
    if(marketChart){marketChart.remove();marketChart=null}
    $('marketCandleChart').innerHTML=`<div class="market-empty">No se pudieron obtener datos para ${escapeHtml(asset.name)} en ${escapeHtml(MARKET_TF[tf]?.label||tf)}.<br><span class="market-empty-detail">${escapeHtml(String(e.message||e))}</span></div>`;
@@ -1400,7 +1339,7 @@ function renderMarketLineChart(asset,bars,cfg){
  marketChart.timeScale().fitContent();
 
  const tr=marketTrend(asset,bars);
- $('marketChartRead').innerHTML=`<b>${tr.label}</b> · Serie histórica orientativa calculada como Merval ARS / MEP diario; el valor actual se prioriza desde BYMA (SPMERVDT). No se dibujan velas porque BYMA no publica OHLC histórico gratuito del índice.`;
+ $('marketChartRead').innerHTML=`<b>${tr.label}</b> · ${asset.sourceType==='byma-merval-usd'?'Cierres del Merval ARS convertidos con el MEP de la misma fecha. Referencia, no es el índice oficial ni una cotización en vivo.':asset.sourceType==='byma-merval-ars'?'Últimos cierres publicados por BYMA / IAMC. No es intradiario.':'Serie diaria de la fuente indicada; no se fabrican velas.'}`;
 }
 
 function renderMarketCandleChart(asset,bars,cfg){

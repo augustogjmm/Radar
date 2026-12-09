@@ -679,7 +679,13 @@ function choosePortfolioBenchmark(stats){
  if(total&&usd/total>.5)return {symbol:'SPY',type:'stock',currency:'USD',label:'S&P 500 · SPY'};
  return {symbol:'^MERV',type:'stock',currency:'ARS',label:'S&P Merval (ARS)'};
 }
-async function fetchBenchmarkDaily(b){return b.type==='crypto'?await fetchBinance(b.symbol,'1d'):await fetchYahoo(b.symbol,'1d','5y',true)}
+async function fetchBenchmarkDaily(b){
+ if(b.symbol==='^MERV'){
+  const r=await fetch('/api/byma/merval-ars');if(!r.ok||window.RadarMarketData?.quality(r)?.state==='stale')return [];
+  const j=await r.json();return j?.endOfDay===true&&Array.isArray(j.bars)?j.bars:[];
+ }
+ return b.type==='crypto'?await fetchBinance(b.symbol,'1d'):await fetchYahoo(b.symbol,'1d','5y',true);
+}
 function priceAtOrBefore(map,date,lastObj){if(map.has(date))lastObj.v=map.get(date);return lastObj.v}
 function txBaseAmount(t,item,base,mepMap){const cur=t.currency||item.portfolioCurrency||defaultPortfolioCurrency(item.type),date=dkey(Number(t.ts)||Date.now()),fx=nearestMep(date,mepMap),gross=Number(t.amount)||Number(t.qty)*Number(t.price)||0,fees=Math.max(0,Number(t.fees)||0),a=t.type==='BUY'?gross+fees:t.type==='SELL'?gross-fees:gross;if(base==='ARS'&&currencyUsdLike(cur))return Number.isFinite(fx)?a*fx:NaN;if(base==='USD'&&cur==='ARS')return Number.isFinite(fx)?a/fx:NaN;return a}
 function maxDrawdownIndex(series){let peak=-Infinity,dd=0;for(const x of series){peak=Math.max(peak,x.value);if(peak>0)dd=Math.min(dd,x.value/peak-1)}return dd*100}
