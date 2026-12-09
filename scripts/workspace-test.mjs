@@ -38,7 +38,7 @@ try {
    await page.locator('#rtGlobalAppbar + .radar-utilitybar [data-radar-tool="sources"]').click();
    await page.waitForSelector('#radarSources[open]');
    assert.match(await page.locator('#radarSources').innerText(),/Datos y fuentes/);
-   assert.match(await page.locator('#radarSourcesList').innerText(),/Binance|BTC|Yahoo/);
+   assert.match(await page.locator('#radarSourcesList').innerText(),/Kraken|Cripto Spot|BTC|Yahoo/);
    await page.keyboard.press('Escape');
    await page.locator('#radarResetChart').click();
    const sovereign=await page.evaluate(async()=>{

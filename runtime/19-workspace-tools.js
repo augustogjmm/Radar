@@ -91,7 +91,7 @@ function openSources(){
  let dlg=$('radarSources');
  if(!dlg){
    dlg=document.createElement('dialog');dlg.id='radarSources';dlg.className='radar-guide radar-sources';dlg.setAttribute('aria-labelledby','radarSourcesTitle');
-   dlg.innerHTML='<form method="dialog"><header><div><small>CALIDAD DE DATOS</small><h2 id="radarSourcesTitle">Datos y fuentes</h2></div><button aria-label="Cerrar fuentes">Cerrar</button></header></form><p>Últimas consultas de esta sesión. El horario está en Argentina y no indica que la cotización sea en tiempo real. Una fuente alternativa sirve como referencia, no como señal operativa.</p><div id="radarSourcesList" class="radar-source-list"></div>';
+   dlg.innerHTML='<form method="dialog"><header><div><small>CALIDAD DE DATOS</small><h2 id="radarSourcesTitle">Datos y fuentes</h2></div><button aria-label="Cerrar fuentes">Cerrar</button></header></form><p>Últimas consultas de esta sesión. El horario está en Argentina y no indica que la cotización sea en tiempo real. Una serie marcada como referencia no habilita señales operativas.</p><div id="radarSourcesList" class="radar-source-list"></div>';
    document.body.append(dlg);
  }
  populateSources(window.RadarMarketData?.summary()||[]);dlg.showModal();
