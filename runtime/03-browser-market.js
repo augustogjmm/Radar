@@ -524,7 +524,7 @@ async function loadDashboard(force=false){
 
 function renderDashboard(){
  const d=dashboardData;if(!d)return;
- reconcileAllDashboardSeries();if(d.updated)$('dashUpdated').textContent=`Actualizado: ${dashDateLabel(d.updated)}`;
+ reconcileAllDashboardSeries();window.dispatchEvent(new CustomEvent('radar:market-brief-refresh'));if(d.updated)$('dashUpdated').textContent=`Actualizado: ${dashDateLabel(d.updated)}`;
  const r=d.risk||{},rv=dashNum(r.value),rc=dashNum(r.change);
  let rp=dashNum(r.previous);
  if(Number.isFinite(rv)&&Number.isFinite(rc)&&(!Number.isFinite(rp)||Math.abs((rv-rp)-rc)>2))rp=rv-rc;$('dashRiskValue').textContent=Number.isFinite(rv)?`${fmtDashNum(rv,0)} pb`:'—';if(Number.isFinite(rv))dashCardLoading('risk',false);setDashTrend('dashRiskTrend',dashboardDirection(rc,true));$('dashRiskSub').textContent=Number.isFinite(rp)?`Cierre anterior ${fmtDashNum(rp,0)} pb${Number.isFinite(rc)?` · ${rc>=0?'+':''}${fmtDashNum(rc,0)} pb`:''}`:(Number.isFinite(rv)?'Cierre anterior pendiente':'Esperando BondTerminal…');{const rawTs=r.asOf||r.receivedAt||r.verifiedAt||r.fetchedAt||r.date||'';let age='';if(rawTs){const t=Date.parse(rawTs);if(Number.isFinite(t)){const mins=Math.max(0,Math.round((Date.now()-t)/60000));age=mins<60?`${mins}m`:mins<1440?`${Math.round(mins/60)}h`:`${Math.round(mins/1440)}d`;}}const stateLabel=r.status==='STALE'?'STALE':(r.fallback||r.isFallback)?'RESPALDO':r.status==='DELAYED'?'DEMORADO':'ACTUAL';$('dashRiskSource').textContent=`${r.source||'Fuente pendiente'} · ${stateLabel}${age?' · '+age:''}${r.sourceTimestamp?' · '+r.sourceTimestamp:(r.date?' · '+String(r.date).slice(0,10):'')}`;$('dashRiskSource').classList.toggle('dash-stale',stateLabel!=='ACTUAL');}

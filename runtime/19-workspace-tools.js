@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
-const views = [['home','Inicio'],['opportunities','Oportunidades'],['scanner','Escáner'],['fixed','Renta fija'],['watch','Seguimiento'],['portfolio','Cartera'],['history','Historial']];
+const views = [['home','Mercado'],['opportunities','Oportunidades'],['scanner','Escáner'],['fixed','Renta fija'],['watch','Seguimiento'],['portfolio','Cartera'],['history','Historial']];
 const controls = {home:'homeViewBtn',scanner:'scannerViewBtn',fixed:'fixedIncomeBtn',watch:'watchlistViewBtn',portfolio:'portfolioViewBtn',history:'signalsViewBtn'};
 function activeView() {
  if ($('rtTopOpportunities') && !$('rtTopOpportunities').hidden) return 'opportunities';
@@ -22,7 +22,7 @@ function navigate(view) {
  else $(controls[view])?.click();
  sync();
 }
-const utility = () => `<div class="radar-utilitybar"><div class="radar-data-status" role="status"><b>Verificando datos</b><span>La fuente puede publicar con demora.</span></div><div class="radar-utility-actions"><button type="button" data-radar-tool="export" title="Descargar un informe del análisis abierto">Exportar análisis</button><button type="button" data-radar-tool="backup">Guardar respaldo</button><button type="button" data-radar-tool="restore">Recuperar respaldo</button><button type="button" data-radar-tool="sources">Datos y fuentes</button><button type="button" data-radar-tool="help">Cómo usar Radar</button></div></div>`;
+const utility = () => `<div class="radar-utilitybar"><div class="radar-data-status" role="status"><b>Verificando datos</b><span>La fuente puede publicar con demora.</span></div><div class="radar-utility-actions"><button type="button" data-radar-tool="sources">Datos y fuentes</button><button type="button" class="radar-utility-toggle" data-radar-tool="more" aria-expanded="false">Herramientas</button><button type="button" data-radar-tool="export" title="Descargar un informe del análisis abierto">Exportar análisis</button><button type="button" data-radar-secondary data-radar-tool="backup">Guardar respaldo</button><button type="button" data-radar-secondary data-radar-tool="restore">Recuperar respaldo</button><button type="button" data-radar-secondary data-radar-tool="help">Cómo usar Radar</button></div></div>`;
 function install() {
  const panel=document.querySelector('#analysisView .position-panel');
  if(panel&&!panel.closest('.radar-position-tools')) {
@@ -121,6 +121,7 @@ document.addEventListener('click',event=>{
  const button=event.target.closest?.('[data-radar-view],[data-radar-tool]');if(!button)return;
  if(button.dataset.radarView){navigate(button.dataset.radarView);return;}
  const action=button.dataset.radarTool;
+ if(action==='more'){const open=button.getAttribute('aria-expanded')==='true';button.setAttribute('aria-expanded',String(!open));return;}
  if(action==='help')help();
  if(action==='sources')openSources();
  if(action==='export')exportAnalysis();

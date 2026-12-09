@@ -228,8 +228,15 @@ function marketBadge(entry){
  return h<=96?'<span class="data-badge current">ACTUAL</span>':'<span class="data-badge stale">ATRASADO</span>';
 }
 function currentWatchPrice(res,item=null){
- const candidates=[res?.analysis?.c,res?.rf?.price,res?.rf?.precio,res?.rf?.trade,res?.rf?.last,res?.rf?.closingPrice,item?.lastPrice];
- for(const x of candidates){const n=Number(x);if(Number.isFinite(n)&&n>0)return n}
+ if(res?.analysis?.data&&window.RadarMarketData?.canSignal(res.analysis.data)){
+   const value=Number(res.analysis.c);if(Number.isFinite(value)&&value>0)return value;
+ }
+ if(res?.priceSeries&&window.RadarMarketData?.canSignal(res.priceSeries)){
+   const value=Number(res.priceSeries.at(-1)?.close);if(Number.isFinite(value)&&value>0)return value;
+ }
+ if(item?.lastPriceQuality==='verified'&&Number.isFinite(Number(item.lastPriceAt))&&Date.now()-Number(item.lastPriceAt)<5*60e3&&Date.now()>=Number(item.lastPriceAt)){
+   const value=Number(item.lastPrice);if(Number.isFinite(value)&&value>0)return value;
+ }
  return NaN;
 }
 function portfolioPnl(item,res){
@@ -241,7 +248,7 @@ function portfolioPnl(item,res){
 }
 function portfolioDecision(item,res){
  const quality=window.RadarMarketData?.quality(res?.analysis?.data);
- if(quality&&!window.RadarMarketData.canSignal(res?.analysis?.data,quality))return{key:'watch',label:'DATOS SIN VALIDAR',why:'No evaluar entradas ni salidas con una cotización sin validar.'};
+ if(res?.analysis&&(!quality||!window.RadarMarketData.canSignal(res?.analysis?.data,quality)))return{key:'watch',label:'DATOS SIN VALIDAR',why:'No evaluar entradas ni salidas con una cotización sin validar.'};
  if(!item?.inPortfolio)return{key:'watch',label:'SEGUIMIENTO',why:'No está en cartera.'};
  const sell=res?.sellAlert||sellAlertReason(item,res);
  if(sell?.severity>=3)return{key:'exit',label:'SALIR',why:sell.text};

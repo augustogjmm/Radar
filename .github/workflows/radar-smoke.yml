@@ -35,11 +35,13 @@ jobs:
           cat /tmp/radar-server.log
           exit 1
       - name: Validate market cache and upstream requests
-        run: node --test scripts/market-data-test.mjs scripts/upstream-cache-test.mjs scripts/cloudflare-worker-test.mjs
+        run: node --test scripts/market-data-test.mjs scripts/upstream-cache-test.mjs scripts/cloudflare-worker-test.mjs scripts/market-pulse-test.mjs
       - name: Run core browser smoke
         run: node scripts/smoke-test.mjs
       - name: Validate workspaces, exports and provider failures
-        run: node scripts/workspace-test.mjs
+        run: |
+          node scripts/workspace-test.mjs
+          node scripts/market-flow-test.mjs
       - name: Upload QA evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,0 +1,60 @@
+#radarMarketPulse {
+  --pulse-bg:#151d29;--pulse-surface:#1b2635;--pulse-ink:#f3f7fd;--pulse-sub:#adbccf;--pulse-border:#344353;
+  --pulse-blue:#92cee9;--pulse-tone:#a9b6c9;
+  margin:0 0 18px;padding:clamp(16px,2.2vw,31px);border-radius:23px;
+  border:1px solid var(--pulse-border);background:var(--pulse-bg);color:var(--pulse-ink);font-family:system-ui,-apple-system,sans-serif;
+}
+#radarMarketPulse[data-mode=constructive]{--pulse-tone:#7adbb4}
+#radarMarketPulse[data-mode=cautious]{--pulse-tone:#ffbb91}
+#radarMarketPulse[data-mode=mixed]{--pulse-tone:#f0cf87}
+#radarMarketPulse .pulse-top,#radarMarketPulse .pulse-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0}
+#radarMarketPulse p{margin:0}
+#radarMarketPulse .pulse-kicker,#radarMarketPulse .pulse-label{font-size:10px!important;letter-spacing:.12em!important;font-weight:750!important;color:var(--pulse-blue)!important;line-height:1.4!important;margin:0}
+#radarMarketPulse .pulse-heading{align-items:end;margin:6px 0 17px}
+#radarMarketPulse h1{font-size:clamp(28px,3vw,46px)!important;line-height:1.07!important;margin:0!important;letter-spacing:-.052em!important;font-weight:680!important;color:var(--pulse-ink)!important}
+#radarMarketPulse h2{font-size:clamp(19px,2vw,29px)!important;line-height:1.15!important;letter-spacing:-.032em!important;font-weight:670!important;margin:5px 0 7px!important;color:var(--pulse-ink)!important}
+#radarMarketPulse [data-pulse-stamp]{font-size:11px;color:var(--pulse-sub);font-variant-numeric:tabular-nums;text-align:right}
+#radarMarketPulse .pulse-horizons{display:flex;background:#101722;border:1px solid var(--pulse-border);border-radius:12px;padding:3px;gap:2px}
+#radarMarketPulse .pulse-horizons button{appearance:none;background:transparent!important;color:var(--pulse-sub)!important;border:1px solid transparent!important;border-radius:8px!important;min-height:39px;padding:0 13px!important;font:620 12px/1.2 system-ui!important;white-space:nowrap;box-shadow:none!important}
+#radarMarketPulse .pulse-horizons button[aria-pressed=true]{background:#2b4054!important;color:#eef7ff!important;border-color:#44617a!important}
+#radarMarketPulse .pulse-horizons button:focus-visible,#radarMarketPulse summary:focus-visible{outline:2px solid #a4daf4;outline-offset:2px}
+#radarMarketPulse .pulse-hero{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:10px}
+#radarMarketPulse .pulse-main,#radarMarketPulse .pulse-next{border:1px solid var(--pulse-border);border-radius:13px;background:var(--pulse-surface);padding:14px 16px}
+#radarMarketPulse .pulse-main i{display:inline-block;width:7px;height:7px;margin-right:4px;border-radius:50%;background:var(--pulse-tone)}
+#radarMarketPulse .pulse-main [data-pulse-note],#radarMarketPulse .pulse-next [data-pulse-next]{color:var(--pulse-sub)!important;font-size:13px!important;line-height:1.55!important;margin-top:5px}
+#radarMarketPulse .pulse-evidence{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:9px 0}
+#radarMarketPulse .pulse-indicator{min-width:0;padding:10px 11px;border-radius:10px;border:1px solid var(--pulse-border);background:#171f2c}
+#radarMarketPulse .pulse-indicator span,#radarMarketPulse .pulse-indicator small{display:block;color:var(--pulse-sub);font-size:11px;line-height:1.4}
+#radarMarketPulse .pulse-indicator strong{display:block;font-size:17px;font-weight:680;letter-spacing:-.02em;margin:4px 0;color:var(--pulse-ink);font-variant-numeric:tabular-nums}
+#radarMarketPulse .pulse-indicator[data-sign=up] strong{color:#79d9b2}
+#radarMarketPulse .pulse-indicator[data-sign=down] strong{color:#ffad9f}
+#radarMarketPulse .pulse-local{display:grid;grid-template-columns:auto minmax(0,1fr);gap:13px;align-items:baseline;padding:10px 12px;background:#192534;border-radius:10px}
+#radarMarketPulse .pulse-local b{font-size:12px;color:#d6ecfc}
+#radarMarketPulse .pulse-local p{color:#bbcbe0!important;font-size:12px!important;line-height:1.5!important}
+#radarMarketPulse .pulse-method{margin-top:9px;color:var(--pulse-sub);font-size:11px;line-height:1.45}
+#radarMarketPulse .pulse-method summary{min-height:30px;display:list-item;cursor:pointer;width:fit-content;color:#bfddf2}
+#radarMarketPulse .pulse-method p{line-height:1.5;margin-bottom:6px}
+@media(max-width:1050px){#radarMarketPulse .pulse-evidence{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){
+ #radarMarketPulse{margin-bottom:12px;border-radius:15px;padding:13px}
+ #radarMarketPulse .pulse-top{align-items:flex-start}
+ #radarMarketPulse .pulse-horizons button{min-height:42px;padding:0 7px!important;font-size:11px!important}
+ #radarMarketPulse .pulse-heading{align-items:flex-start;flex-direction:column;gap:4px;margin:8px 0 12px}
+ #radarMarketPulse [data-pulse-stamp]{text-align:left}
+ #radarMarketPulse .pulse-hero{grid-template-columns:minmax(0,1fr);gap:6px}
+ #radarMarketPulse .pulse-main,#radarMarketPulse .pulse-next{padding:11px 12px}
+ #radarMarketPulse .pulse-evidence{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ #radarMarketPulse .pulse-indicator{padding:8px 9px}
+}
+#radarMarketPulse .pulse-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+#radarMarketPulse [data-pulse-refresh]{appearance:none;min-height:34px;padding:0 9px;border-radius:7px;border:1px solid var(--pulse-border);background:#1d2d3b;color:#d9edf7;font:620 11px/1.2 system-ui}
+#radarMarketPulse [data-pulse-refresh]:disabled{opacity:.6}
+#radarMarketPulse [data-pulse-refresh]:focus-visible{outline:2px solid #a4daf4;outline-offset:2px}
+#rtGlobalRadar .rt-traffic-copy strong.unknown,#rtRegionalDecisionCenter .rdc-plan.unknown{color:#afbdcb}
+@media(max-width:600px){#radarMarketPulse .pulse-meta{justify-content:flex-start}#radarMarketPulse [data-pulse-refresh]{min-height:40px}}
+
+.radar-utility-actions .radar-utility-toggle{display:none}
+body[data-radar-current-view=home] #rtGlobalAppbar + .radar-utilitybar .radar-utility-toggle{display:inline-block}
+body[data-radar-current-view=home] #rtGlobalAppbar + .radar-utilitybar [data-radar-tool=export],
+body[data-radar-current-view=home] #rtGlobalAppbar + .radar-utilitybar .radar-utility-toggle[aria-expanded=false] ~ [data-radar-secondary]{display:none}
+#radarMarketPulse [data-pulse-indicator=vix] strong,#radarMarketPulse [data-pulse-indicator=tnx] strong{color:#d3e3f6}

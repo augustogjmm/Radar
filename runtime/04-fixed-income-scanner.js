@@ -1137,8 +1137,9 @@ async function startRfScanner(){
  try{
    // Universo BYMA y analítica secundaria se consultan en paralelo. Una caída parcial no debe vaciar todo Renta Fija.
    const [universeResult,analyticsResult]=await Promise.allSettled([rfScannerUniverse(),fetchFixedIncomeAnalytics()]);
-   if(analyticsResult.status!=='fulfilled')throw new Error(`Analítica RF no disponible: ${analyticsResult.reason?.message||analyticsResult.reason||'error desconocido'}`);
-   const payload=analyticsResult.value;
+   const analyticsUnavailable=analyticsResult.status!=='fulfilled';
+   const payload=analyticsUnavailable?{bonds:[],letters:[],fx:null,localRates:null,countryRisk:null}:analyticsResult.value;
+   if(analyticsUnavailable)$('rfDiagnostic').textContent='Una fuente de métricas no respondió. Se mantiene el universo BYMA; se excluyen los instrumentos sin datos suficientes.';
    let rawItems=universeResult.status==='fulfilled'?universeResult.value:[];
    let fallbackUsed=false;
    if(!rawItems.length){
@@ -1244,8 +1245,8 @@ async function startRfScanner(){
    const msg=String(e?.message||e||'Error desconocido');
    console.error('Scanner renta fija',e);
    $('rfProgressText').textContent='ERROR: '+msg;
-   $('rfDiagnostic').innerHTML='<b>No se pudo completar el scanner:</b> '+msg+'<br><span class="scanner-error-note">Revisá radar_log.txt si el mensaje proviene del servidor.</span>';
-   $('rfBody').innerHTML=`<tr><td colspan="17" class="scanner-error-cell"><b>Error:</b> ${msg}</td></tr>`;
+   $('rfDiagnostic').innerHTML='<b>No se pudo completar el scanner:</b> '+escapeHtml(msg)+'<br><span class="scanner-error-note">Revisá las fuentes de datos antes de reintentar.</span>';
+   $('rfBody').innerHTML=`<tr><td colspan="17" class="scanner-error-cell"><b>Error:</b> ${escapeHtml(msg)}</td></tr>`;
    $('rfProgressBar').style.width='0%';
  }
  rfScanState.running=false;

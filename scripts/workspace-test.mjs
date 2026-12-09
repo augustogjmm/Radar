@@ -27,6 +27,38 @@ try {
    results.push({width,view,overflow:overflow.scroll-overflow.width});
   }
   await page.evaluate(()=>window.RadarWorkspace.navigate('home'));
+  await page.waitForSelector('#radarMarketPulse:visible');
+  const mainTools=page.locator('#rtGlobalAppbar + .radar-utilitybar');
+  const toggle=mainTools.getByRole('button',{name:'Herramientas',exact:true});
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  assert.equal(await mainTools.getByRole('button',{name:'Guardar respaldo',exact:true}).isVisible(),true);
+  await toggle.click();
+  assert.equal(await mainTools.getByRole('button',{name:'Guardar respaldo',exact:true}).isVisible(),false);
+
+  await page.waitForFunction(()=>document.querySelector('[data-pulse-indicator="sp500"] strong')?.textContent!=='—');
+  await page.getByRole('button',{name:'5 ruedas',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'5 ruedas',exact:true}).getAttribute('aria-pressed'),'true');
+  await page.getByRole('button',{name:'21 ruedas',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'21 ruedas',exact:true}).getAttribute('aria-pressed'),'true');
+  await page.getByRole('button',{name:'Rueda',exact:true}).click();
+  await page.getByText('Cómo leer estos datos',{exact:true}).click();
+  assert.equal(await page.locator('#radarMarketPulse details').getAttribute('open'),'');
+  await page.getByText('Cómo leer estos datos',{exact:true}).click();
+  await page.evaluate(()=>scrollTo(0,0));
+  await page.screenshot({path:`artifacts/market-pulse-${width}.png`});
+  if(width===1672){
+    const testPortfolio=await page.evaluate(()=>{
+      const date1='2026-12-04',date2='2026-12-07',t=d=>Date.parse(d+'T18:00:00Z')/1000;
+      const bench=choosePortfolioBenchmark({base:'ARS',items:[{type:'argstock',portfolioCurrency:'ARS',positionSize:1000}]});
+      const mep=new Map([[date1,1000],[date2,1100]]);
+      const arr=[...basePriceMap([{time:t(date1),close:100},{time:t(date2),close:100}],{type:bench.type,portfolioCurrency:bench.currency},'ARS',mep).values()];
+      const alert=sellAlertReason({type:'stock',inPortfolio:true,buyPrice:100},{analysis:{c:90,breakType:'BOS bajista'},plan:{status:'DATOS SIN VALIDAR'}});
+      return {currency:bench.currency,arr,alert,noHistoric:!Number.isFinite(nearestMep('2020-01-01',mep)),buyNet:txBaseAmount({type:'BUY',currency:'ARS',amount:100,fees:2,ts:t(date1)*1000},{},'ARS',mep)};
+    });
+    assert.deepEqual(testPortfolio,{currency:'ARS',arr:[100,100],alert:null,noHistoric:true,buyNet:102});
+    results.push({case:'market pulse and portfolio currency',...testPortfolio});
+  }
   await page.fill('#rtGlobalSearch','BTCUSDT');await page.press('#rtGlobalSearch','Enter');
   await page.waitForFunction(()=>document.getElementById('lastPrice')?.textContent!=='—'&&state.analyses.short);
   await page.waitForTimeout(300);

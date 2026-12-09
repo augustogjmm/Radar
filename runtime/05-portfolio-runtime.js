@@ -29,9 +29,14 @@ async function enableAlerts(){
    if(e?.radarAlreadyReported!==true)state.config.alertsEnabled=false;updateAlertUI();
  }
 }
+function watchAnalysisAllowsAlerts(res){
+ const a=res?.analysis;
+ if(!a?.data||!window.RadarMarketData?.canSignal(a.data))return false;
+ return res?.plan?.status!=='DATOS SIN VALIDAR';
+}
 function sellAlertReason(item,res){
  if(['argbond','on'].includes(item?.type))return null;
- if(!item?.inPortfolio || !res?.analysis)return null;
+ if(!item?.inPortfolio || !res?.analysis || !watchAnalysisAllowsAlerts(res))return null;
  const a=res.analysis,p=res.plan,price=a.c;
  const reasons=[];
  let severity=0;
@@ -318,9 +323,13 @@ async function fetchSeriesForWatch(item,key){
 async function analyzeWatchItem(item){
  repairWatchItem(item);
  if(['argbond','on'].includes(item.type)){
-   const payload=await fetchFixedIncomeAnalytics();
+   const [context,series]=await Promise.allSettled([fetchFixedIncomeAnalytics(),fetchBymaHistory(item.symbol)]);
+   const payload=context.status==='fulfilled'?context.value:{};
    const b=(payload.bonds||[]).find(x=>rfTickerCandidates(item.symbol).includes(String(x.ticker||'').toUpperCase()));
-   return{fixedIncome:true,rf:b||null,countryRisk:payload.countryRisk||null,tfLabel:'Renta fija',macroTrend:'—',plan:null,analysis:null};
+   const bars=series.status==='fulfilled'?series.value:null;
+   // Use the timestamped, exact-symbol BYMA series. A quote endpoint's response time is not the time of trade.
+   const validated=bars&&window.RadarMarketData?.canSignal(bars);
+   return{fixedIncome:true,rf:b||null,countryRisk:payload.countryRisk||null,tfLabel:'Renta fija',macroTrend:'—',plan:null,analysis:null,priceSeries:validated?bars:null};
  }
  let tfs=getTfsForType(item.type);
  let key=item.tf;
@@ -357,8 +366,11 @@ async function refreshSingleWatchItem(item,render=true){
  const key=watchKey(item),previous=state.watchResults[key];
  try{
    const current=await analyzeWatchItem(item);
-   maybeNotifySell(item,current,previous);advancedWatchAlerts(item,current,previous);state.watchResults[key]=current;
-   const px=currentWatchPrice(current,null);if(Number.isFinite(px)&&px>0){item.lastPrice=px;item.lastPriceAt=Date.now();item.lastPriceSource=item.type==='crypto'?'Binance':item.type==='stock'?'Yahoo Finance':['argstock','cedear'].includes(item.type)?'Open BYMADATA':'Renta fija'}
+   if(watchAnalysisAllowsAlerts(current)){maybeNotifySell(item,current,previous);advancedWatchAlerts(item,current,previous)}state.watchResults[key]=current;
+   const px=currentWatchPrice(current,null);if(Number.isFinite(px)&&px>0&&(watchAnalysisAllowsAlerts(current)||current?.priceSeries)){
+     const q=window.RadarMarketData?.quality(current?.analysis?.data||current.priceSeries);
+     item.lastPrice=px;item.lastPriceAt=q?.observedAt||Date.now();item.lastPriceQuality='verified';item.lastPriceSource=q?.source||current?.marketData?.source||'Fuente sin identificar';
+   }
    if(item.inPortfolio&&current?.plan){
      if(Number.isFinite(Number(current.plan.stop)))item.technicalStop=Number(current.plan.stop);if(Number.isFinite(Number(current.plan.tp1)))item.technicalTp1=Number(current.plan.tp1);if(Number.isFinite(Number(current.plan.entryLow)))item.technicalEntryLow=Number(current.plan.entryLow);if(Number.isFinite(Number(current.plan.entryHigh)))item.technicalEntryHigh=Number(current.plan.entryHigh);if(Number.isFinite(Number(current.plan.trigger)))item.technicalTrigger=Number(current.plan.trigger);item.technicalScore=Number(current.plan.score)||null;item.technicalDirection=current.plan.direction||item.technicalDirection||'LONG';item.technicalUpdatedAt=Date.now();
      const pd=portfolioDecision(item,current);if(item.lastPortfolioDecision!==pd.key){recordDecisionAudit({source:'Monitor Cartera',symbol:item.symbol,decision:pd.label,action:pd.key==='exit'?'Salir':pd.key==='reduce'?'Reducir':pd.key==='watch'?'Vigilar':'Mantener',score:current.plan.score,data:{price:current.analysis?.c,stop:current.plan.stop,tp1:current.plan.tp1},reason:pd.why});item.lastPortfolioDecision=pd.key}item.lastPortfolioScore=Number(current.plan.score)||item.lastPortfolioScore;
@@ -605,7 +617,11 @@ function stddev(a){const x=a.filter(Number.isFinite),m=mean(x);return x.length>1
 function pearson(a,b){const n=Math.min(a.length,b.length);if(n<8)return NaN;const x=a.slice(-n),y=b.slice(-n),mx=mean(x),my=mean(y);let num=0,dx=0,dy=0;for(let i=0;i<n;i++){const ax=x[i]-mx,by=y[i]-my;num+=ax*by;dx+=ax*ax;dy+=by*by}return dx>0&&dy>0?num/Math.sqrt(dx*dy):NaN}
 function pctReturnSeries(data){const out=[];for(let i=1;i<data.length;i++){const a=Number(data[i-1].close),b=Number(data[i].close);if(a>0&&Number.isFinite(b))out.push({date:dkey(Number(data[i].time)*1000),time:Number(data[i].time),r:b/a-1,close:b})}return out}
 function mepHistoryMap(){const m=new Map(),rows=dashboardData?.fx?.mep?.history||[];for(const r of rows){const ts=Number(r.time)*1000||Date.parse(r.date||r.fecha||''),val=Number(r.venta??r.value??r.close??r.price);if(Number.isFinite(ts)&&Number.isFinite(val)&&val>0)m.set(dkey(ts),val)}return m}
-function nearestMep(date,map){if(map.has(date))return map.get(date);const keys=[...map.keys()].sort();let last=NaN;for(const k of keys){if(k>date)break;last=map.get(k)}return Number.isFinite(last)?last:portfolioMep()}
+function nearestMep(date,map){
+ if(map.has(date))return map.get(date);
+ const k=[...map.keys()].filter(key=>key<date).sort().at(-1),gap=(Date.parse(date)-Date.parse(k))/864e5;
+ return Number.isFinite(gap)&&gap<=4?map.get(k):NaN;
+}
 async function fetchPortfolioDaily(item){if(item.type==='crypto')return await fetchBinance(item.symbol,'1d');if(item.type==='stock')return await fetchYahoo(item.symbol,'1d','5y',true);return await fetchBymaHistory(item.symbol)}
 function basePriceMap(data,item,base,mepMap){const cur=item.portfolioCurrency||defaultPortfolioCurrency(item.type),m=new Map();for(const b of data){let p=Number(b.close);if(!(p>0))continue;const date=dkey(Number(b.time)*1000),fx=nearestMep(date,mepMap);if(base==='ARS'&&currencyUsdLike(cur)){if(Number.isFinite(fx))p*=fx;else continue}else if(base==='USD'&&cur==='ARS'){if(Number.isFinite(fx))p/=fx;else continue}m.set(date,p)}return m}
 async function loadPortfolioSeries(){const items=(state.config.watchlist||[]).filter(x=>{ensureTransactionHistory(x);return x.inPortfolio||x.transactions?.length}),base=state.config.portfolioBaseCurrency||'ARS',mep=mepHistoryMap(),rows=[];let cursor=0;async function worker(){while(cursor<items.length){const item=items[cursor++];try{const data=await fetchPortfolioDaily(item);rows.push({item,data,priceMap:basePriceMap(data,item,base,mep),returns:pctReturnSeries(data)})}catch(e){rows.push({item,error:String(e.message||e),data:[],priceMap:new Map(),returns:[]})}}}await Promise.all(Array.from({length:Math.min(4,Math.max(1,items.length))},()=>worker()));return{items:rows,base,mep}}
@@ -650,10 +666,22 @@ function renderRiskContributions(){
 }
 function correlationDiversificationPenalty(){const r=v78.risk;if(!r?.items?.length||!Number.isFinite(r.avgCorr))return null;const high=(r.maxPair&&r.maxPair.c>=.8)?10:0,avg=r.avgCorr>.55?10:r.avgCorr>.35?5:0;return{penalty:high+avg,text:`Correlación media ${r.avgCorr.toFixed(2)}${r.maxPair?`, máxima ${r.maxPair.c.toFixed(2)}`:''}.`}}
 
-function choosePortfolioBenchmark(stats){let crypto=0,usd=0,ars=0;for(const item of stats.items){const cur=item.portfolioCurrency||defaultPortfolioCurrency(item.type),v=convertPortfolioAmount(Number(item.positionSize),cur,stats.base);if(!Number.isFinite(v))continue;if(item.type==='crypto')crypto+=v;if(currencyUsdLike(cur))usd+=v;else ars+=v}const tot=crypto+usd+ars;if(tot&&crypto/tot>.5)return{symbol:'BTCUSDT',type:'crypto',label:'BTC'};if(tot&&usd/tot>.5)return{symbol:'SPY',type:'stock',label:'S&P 500 · SPY'};return{symbol:'^MERV',type:'stock',label:'S&P Merval'}}
+function choosePortfolioBenchmark(stats){
+ let crypto=0,usd=0,ars=0;
+ for(const item of stats.items){
+  const cur=item.portfolioCurrency||defaultPortfolioCurrency(item.type),v=convertPortfolioAmount(Number(item.positionSize),cur,stats.base);
+  if(!Number.isFinite(v))continue;
+  if(item.type==='crypto')crypto+=v;
+  if(currencyUsdLike(cur))usd+=v;else ars+=v;
+ }
+ const total=usd+ars;
+ if(total&&crypto/total>.5)return {symbol:'BTCUSDT',type:'crypto',currency:'USDT',label:'BTC'};
+ if(total&&usd/total>.5)return {symbol:'SPY',type:'stock',currency:'USD',label:'S&P 500 · SPY'};
+ return {symbol:'^MERV',type:'stock',currency:'ARS',label:'S&P Merval (ARS)'};
+}
 async function fetchBenchmarkDaily(b){return b.type==='crypto'?await fetchBinance(b.symbol,'1d'):await fetchYahoo(b.symbol,'1d','5y',true)}
 function priceAtOrBefore(map,date,lastObj){if(map.has(date))lastObj.v=map.get(date);return lastObj.v}
-function txBaseAmount(t,item,base,mepMap){const cur=t.currency||item.portfolioCurrency||defaultPortfolioCurrency(item.type),date=dkey(Number(t.ts)||Date.now()),fx=nearestMep(date,mepMap),a=Number(t.amount)||Number(t.qty)*Number(t.price)||0;if(base==='ARS'&&currencyUsdLike(cur))return Number.isFinite(fx)?a*fx:NaN;if(base==='USD'&&cur==='ARS')return Number.isFinite(fx)?a/fx:NaN;return a}
+function txBaseAmount(t,item,base,mepMap){const cur=t.currency||item.portfolioCurrency||defaultPortfolioCurrency(item.type),date=dkey(Number(t.ts)||Date.now()),fx=nearestMep(date,mepMap),gross=Number(t.amount)||Number(t.qty)*Number(t.price)||0,fees=Math.max(0,Number(t.fees)||0),a=t.type==='BUY'?gross+fees:t.type==='SELL'?gross-fees:gross;if(base==='ARS'&&currencyUsdLike(cur))return Number.isFinite(fx)?a*fx:NaN;if(base==='USD'&&cur==='ARS')return Number.isFinite(fx)?a/fx:NaN;return a}
 function maxDrawdownIndex(series){let peak=-Infinity,dd=0;for(const x of series){peak=Math.max(peak,x.value);if(peak>0)dd=Math.min(dd,x.value/peak-1)}return dd*100}
 function monthlyReturns(series){const m=new Map();for(const x of series){const k=x.date.slice(0,7);if(!m.has(k))m.set(k,{first:x.value,last:x.value});else m.get(k).last=x.value}return[...m.entries()].map(([k,v])=>({month:k,r:v.first>0?(v.last/v.first-1)*100:NaN})).filter(x=>Number.isFinite(x.r))}
 function drawPerformanceChart(port,bench,benchLabel){
@@ -677,16 +705,20 @@ function drawPerformanceChart(port,bench,benchLabel){
 async function refreshPortfolioPerformanceLegacy(){
  if(v78.perf.loading)return;const freshnessRevision=portfolioAnalyticsFreshness.revision;v78.perf.loading=true;$('refreshPerformanceBtn').disabled=true;$('performanceNote').textContent='Reconstruyendo movimientos y benchmark…';
  try{
-   await hydratePortfolioLiveData(false);const pack=await loadPortfolioSeries(),stats=portfolio360Stats(),benchDef=choosePortfolioBenchmark(stats),benchData=await fetchBenchmarkDaily(benchDef),benchMap=basePriceMap(benchData,{type:benchDef.type,portfolioCurrency:benchDef.type==='crypto'?'USDT':'USD'},pack.base,pack.mep),dates=[...new Set(benchData.map(b=>dkey(Number(b.time)*1000)))].sort(),txs=allPortfolioTransactions().sort((a,b)=>Number(a.ts)-Number(b.ts)),firstTx=txs[0]?.ts||Date.now(),startDate=dkey(firstTx),activeDates=dates.filter(d=>d>=startDate);
+   await hydratePortfolioLiveData(false);const pack=await loadPortfolioSeries(),stats=portfolio360Stats(),benchDef=choosePortfolioBenchmark(stats),benchData=await fetchBenchmarkDaily(benchDef),benchMap=basePriceMap(benchData,{type:benchDef.type,portfolioCurrency:benchDef.currency},pack.base,pack.mep),dates=[...new Set(benchData.map(b=>dkey(Number(b.time)*1000)))].sort(),txs=allPortfolioTransactions().sort((a,b)=>Number(a.ts)-Number(b.ts)),firstTx=txs[0]?.ts||Date.now(),startDate=dkey(firstTx),activeDates=dates.filter(d=>d>=startDate);
    // Cartera creada muy recientemente: no inventar historia. Mostrar P&L real actual y benchmark 1D como referencia separada.
    if(activeDates.length<2){
-     const closes=benchData.map(x=>Number(x.close)).filter(Number.isFinite),bench1d=closes.length>=2?(closes.at(-1)/closes.at(-2)-1)*100:NaN,portNow=stats.invested>0&&stats.currentKnown===stats.items.length?(stats.current/stats.invested-1)*100:NaN;
+     const closes=[...benchMap.values()].filter(Number.isFinite),bench1d=closes.length>=2?(closes.at(-1)/closes.at(-2)-1)*100:NaN,portNow=stats.invested>0&&stats.currentKnown===stats.items.length?(stats.current/stats.invested-1)*100:NaN;
      $('perfPortfolioReturn').textContent=Number.isFinite(portNow)?decisionFmtPct(portNow):'—';$('perfBenchmarkReturn').textContent=Number.isFinite(bench1d)?decisionFmtPct(bench1d):'—';$('perfAlpha').textContent='N/C';$('perfMaxDd').textContent='—';$('perfVol').textContent='—';$('perfSharpe').textContent='—';$('perfBestMonth').textContent='—';$('perfWorstMonth').textContent='—';const ps=Number.isFinite(portNow)?[{date:'Inicio',value:100},{date:'Actual',value:100+portNow}]:[],bs=Number.isFinite(bench1d)?[{date:'Prev.',value:100},{date:'Actual',value:100+bench1d}]:[];drawPerformanceChart(ps,bs,benchDef.label+' · 1D');v78.perf={loading:false,series:ps,benchmark:bs,meta:{...benchDef,initial:true}};$('performanceNote').textContent=`Modo inicial: la cartera todavía no tiene dos ruedas desde su primer movimiento. Cartera = P&L real actual desde costo; ${benchDef.label} = última variación diaria. No se calcula alfa porque los horizontes no son comparables.`;markPortfolioAnalyticsFresh('performance',freshnessRevision);return;
    }
    const priceLast=new Map(pack.items.map(x=>[x.item.symbol,{v:NaN}])),qty=new Map(pack.items.map(x=>[x.item.symbol,0])),baseCapital=Number(state.config.portfolioCapital)||0,hasCapital=baseCapital>0;let cash=hasCapital?baseCapital:0,prevEnd=hasCapital?baseCapital:0,index=100,benchIndex=100,benchShares=0,benchCash=hasCapital?baseCapital:0,txCursor=0,benchLast={v:NaN},series=[],bseries=[],daily=[];
-   for(const date of activeDates){const benchPrice=priceAtOrBefore(benchMap,date,benchLast);if(!(benchPrice>0))continue;if(hasCapital&&benchShares===0){benchShares=benchCash/benchPrice;benchCash=0}let external=0;while(txCursor<txs.length&&dkey(Number(txs[txCursor].ts))<=date){const t=txs[txCursor++],item=t.item,typ=String(t.type).toUpperCase(),sym=item.symbol,q=Number(t.qty)||0,a=txBaseAmount(t,item,pack.base,pack.mep);if(typ==='BUY'){qty.set(sym,(qty.get(sym)||0)+q);if(hasCapital)cash-=a;else{external+=a;if(a>0)benchShares+=a/benchPrice}}else if(typ==='SELL'){qty.set(sym,Math.max(0,(qty.get(sym)||0)-q));cash+=a}else if(typ==='DIVIDEND'||typ==='COUPON')cash+=a}let holdings=0;for(const x of pack.items){const q=qty.get(x.item.symbol)||0;if(q<=0)continue;const p=priceAtOrBefore(x.priceMap,date,priceLast.get(x.item.symbol));if(Number.isFinite(p))holdings+=q*p}const end=cash+holdings;if(prevEnd>0){const r=(end-prevEnd-external)/prevEnd;if(Number.isFinite(r)&&r>-1){index*=1+r;daily.push(r)}}prevEnd=end;const benchEnd=benchCash+benchShares*benchPrice;if(bseries.length){const prev=bseries.at(-1).raw;if(prev>0){const r=(benchEnd-prev-external)/prev;if(Number.isFinite(r)&&r>-1)benchIndex*=1+r}}series.push({date,value:index,raw:end});bseries.push({date,value:benchIndex,raw:benchEnd})}
+   for(const date of activeDates){const benchPrice=priceAtOrBefore(benchMap,date,benchLast);if(!(benchPrice>0))continue;if(hasCapital&&benchShares===0){benchShares=benchCash/benchPrice;benchCash=0}let external=0;while(txCursor<txs.length&&dkey(Number(txs[txCursor].ts))<=date){const t=txs[txCursor++],item=t.item,typ=String(t.type).toUpperCase(),sym=item.symbol,q=Number(t.qty)||0,a=txBaseAmount(t,item,pack.base,pack.mep);if(!Number.isFinite(a))throw new Error('falta MEP histórico para un movimiento del '+dkey(Number(t.ts)));if(typ==='BUY'){qty.set(sym,(qty.get(sym)||0)+q);if(hasCapital)cash-=a;else{external+=a;if(a>0)benchShares+=a/benchPrice}}else if(typ==='SELL'){qty.set(sym,Math.max(0,(qty.get(sym)||0)-q));cash+=a}else if(typ==='DIVIDEND'||typ==='COUPON')cash+=a}let holdings=0;for(const x of pack.items){const q=qty.get(x.item.symbol)||0;if(q<=0)continue;const p=priceAtOrBefore(x.priceMap,date,priceLast.get(x.item.symbol));if(!Number.isFinite(p))throw new Error('falta precio o moneda comprobable para '+x.item.symbol+' en '+date);holdings+=q*p}const end=cash+holdings;if(prevEnd>0){const r=(end-prevEnd-external)/prevEnd;if(Number.isFinite(r)&&r>-1){index*=1+r;daily.push(r)}}prevEnd=end;const benchEnd=benchCash+benchShares*benchPrice;if(bseries.length){const prev=bseries.at(-1).raw;if(prev>0){const r=(benchEnd-prev-external)/prev;if(Number.isFinite(r)&&r>-1)benchIndex*=1+r}}series.push({date,value:index,raw:end});bseries.push({date,value:benchIndex,raw:benchEnd})}
    if(series.length<2)throw new Error('No se pudieron alinear al menos dos ruedas de cartera y benchmark.');const pr=series.at(-1).value-100,br=bseries.at(-1).value-100,vol=daily.length>=5?stddev(daily)*Math.sqrt(252)*100:NaN,sh=daily.length>=20&&stddev(daily)>0?mean(daily)/stddev(daily)*Math.sqrt(252):NaN,months=monthlyReturns(series),best=[...months].sort((a,b)=>b.r-a.r)[0],worst=[...months].sort((a,b)=>a.r-b.r)[0];v78.perf={loading:false,series,benchmark:bseries,meta:{...benchDef,coverage:pack.items.filter(x=>x.data.length).length,total:pack.items.length,hasCapital},pr,br,vol,sh};$('perfPortfolioReturn').textContent=decisionFmtPct(pr);$('perfBenchmarkReturn').textContent=decisionFmtPct(br);$('perfAlpha').textContent=decisionFmtPct(pr-br);$('perfMaxDd').textContent=maxDrawdownIndex(series).toFixed(2)+'%';$('perfVol').textContent=Number.isFinite(vol)?vol.toFixed(1)+'%':'muestra corta';$('perfSharpe').textContent=Number.isFinite(sh)?sh.toFixed(2):'muestra corta';$('perfBestMonth').textContent=best?`${best.month} · ${decisionFmtPct(best.r)}`:'—';$('perfWorstMonth').textContent=worst?`${worst.month} · ${decisionFmtPct(worst.r)}`:'—';drawPerformanceChart(series,bseries,benchDef.label);$('performanceNote').textContent=`Benchmark automático: ${benchDef.label}. ${series.length} ruedas alineadas. Series disponibles ${v78.perf.meta.coverage}/${v78.perf.meta.total}.`;markPortfolioAnalyticsFresh('performance',freshnessRevision);
- }catch(e){v78.perf.loading=false;$('performanceNote').textContent='No se pudo reconstruir performance: '+String(e.message||e)}finally{$('refreshPerformanceBtn').disabled=false}
+ }catch(e){
+  v78.perf={loading:false,series:[],benchmark:[],meta:null};drawPerformanceChart([],[],'');
+  for(const id of ['perfPortfolioReturn','perfBenchmarkReturn','perfAlpha','perfMaxDd','perfVol','perfSharpe','perfBestMonth','perfWorstMonth'])if($(id))$(id).textContent='—';
+  $('performanceNote').textContent='Rendimiento no verificable: '+String(e.message||e);
+ }finally{$('refreshPerformanceBtn').disabled=false}
 }
 async function refreshPortfolioPerformance(){
  const features=await g2RuntimeFeatures();if(!features?.portfolioBenchmark)return refreshPortfolioPerformanceLegacy();
@@ -725,7 +757,7 @@ async function runStressScenario(key){
 }
 
 function monitorOptionsFromUi(){return{levels:$('monitorAlertLevels')?.checked!==false,entry:$('monitorAlertEntry')?.checked!==false,state:$('monitorAlertState')?.checked!==false,opportunity:$('monitorAlertOpportunity')?.checked!==false,concentration:$('monitorAlertConcentration')?.checked!==false}}
-async function applyMonitorMode(save=true){const mode=$('monitorModeSelect')?.value||state.config.monitorMode||'RADAR';state.config.monitorMode=mode;state.config.monitorAlerts=monitorOptionsFromUi();if(state.watchTimer){clearInterval(state.watchTimer);state.watchTimer=null}if(state.watchCandidateTimer){clearInterval(state.watchCandidateTimer);state.watchCandidateTimer=null}if(mode==='RADAR'||mode==='24X7')startWatchMonitor();try{const r=await fetch('/api/watcher/configure',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,alerts:state.config.monitorAlerts})});if(!r.ok)throw new Error(await r.text())}catch(e){if(mode==='24X7')console.warn('watcher configure',e)}if(save){try{await saveConfigStrict()}catch(e){try{await applyMonitorMode(false)}catch(recoverError){console.warn('monitor rollback reconfigure',recoverError)}throw e}}renderMonitorStatus();return mode}
+async function applyMonitorMode(save=true){const selected=$('monitorModeSelect')?.value||state.config.monitorMode||'RADAR',mode=selected==='24X7'?'RADAR':selected;state.config.monitorMode=mode;if($('monitorModeSelect'))$('monitorModeSelect').value=mode;state.config.monitorAlerts=monitorOptionsFromUi();if(state.watchTimer){clearInterval(state.watchTimer);state.watchTimer=null}if(state.watchCandidateTimer){clearInterval(state.watchCandidateTimer);state.watchCandidateTimer=null}if(mode==='RADAR'||mode==='24X7')startWatchMonitor();try{const r=await fetch('/api/watcher/configure',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,alerts:state.config.monitorAlerts})});if(!r.ok)throw new Error(await r.text())}catch(e){if(mode==='24X7')console.warn('watcher configure',e)}if(save){try{await saveConfigStrict()}catch(e){try{await applyMonitorMode(false)}catch(recoverError){console.warn('monitor rollback reconfigure',recoverError)}throw e}}renderMonitorStatus();return mode}
 async function refreshMonitorStatus(){if(state.config.monitorMode!=='24X7'){renderMonitorStatus();return}try{const r=await fetch('/api/watcher/status',{cache:'no-store'}),j=await r.json();v78.monitorStatus=j}catch{}renderMonitorStatus()}
 function renderMonitorStatus(){const mode=state.config.monitorMode||'RADAR',j=v78.monitorStatus||{},watch=(state.config.watchlist||[]),pos=watch.filter(x=>x.inPortfolio).length,tracked=watch.length;$('monitorPositions').textContent=pos;if($('monitorTracked'))$('monitorTracked').textContent=mode==='24X7'&&Number.isFinite(Number(j.tracked))?Number(j.tracked):tracked;$('monitorAlertsCount').textContent=v78.monitorAlertsSession;if(mode==='OFF'){$('monitorState').textContent='OFF';$('monitorLastCheck').textContent='—';$('monitorNextCheck').textContent='—';return}if(mode==='RADAR'){$('monitorState').textContent='🟢 CON RADAR';$('monitorLastCheck').textContent=v78.lastBrowserMonitor?new Date(v78.lastBrowserMonitor).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Pendiente';$('monitorNextCheck').textContent=v78.lastBrowserMonitor?new Date(v78.lastBrowserMonitor+10*60000).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'~10 min';return}$('monitorState').textContent=j.running?'🟢 24x7 ACTIVO':'🔴 24x7 DETENIDO';$('monitorLastCheck').textContent=j.lastCheck?new Date(j.lastCheck).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'—';$('monitorNextCheck').textContent=j.lastCheck?new Date(j.lastCheck+5*60000).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'—';$('monitorAlertsCount').textContent=Number(j.alerts)||v78.monitorAlertsSession}
 function browserMonitorAlert(title,body,tag){if(!state.config.alertsEnabled||typeof Notification==='undefined'||Notification.permission!=='granted')return;try{new Notification(title,{body,tag,renotify:true});v78.monitorAlertsSession++;renderMonitorStatus()}catch{}}

@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {installMarketFixtures} from './qa-fixtures.mjs';
+const base=process.env.RADAR_URL||'http://127.0.0.1:4173';
+const browser=await chromium.launch({headless:true});
+try{
+ const page=await browser.newPage({viewport:{width:1440,height:850}});
+ const exceptions=[];page.on('pageerror',e=>exceptions.push(e.message));
+ await installMarketFixtures(page,base);
+ await page.route('**/api/fixed-income/analytics*',r=>r.fulfill({status:503,contentType:'application/json',body:'{"message":"analytics unavailable"}'}));
+ await page.route('**/api/eco/bond?*',r=>r.fulfill({status:503,contentType:'application/json',body:'{"message":"metrics unavailable"}'}));
+ await page.goto(base,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>!!window.RadarWorkspace);
+ await page.evaluate(()=>window.RadarWorkspace.navigate('scanner'));
+ await page.selectOption('#scanUniverse','arg_all');
+ await page.selectOption('#scanTf','short');
+ await page.click('#startScanBtn');
+ await page.waitForFunction(()=>!state.scan.running&&state.scan.results.length>0,null,{timeout:28000});
+ const scan=await page.evaluate(()=>({count:state.scan.results.length,ok:state.scan.okCount,stop:document.getElementById('stopScanBtn').disabled}));
+ assert.ok(scan.count>0&&scan.ok>0);assert.equal(scan.stop,true);
+ await page.selectOption('#scanFilter','watch');
+ await page.evaluate(()=>window.RadarWorkspace.navigate('fixed'));
+ await page.selectOption('#rfUniverse','rf_sovereign');
+ await page.selectOption('#rfCurrency','ALL');
+ await page.selectOption('#rfObjective','value');
+ await page.click('#rfStartBtn');
+ await page.waitForFunction(()=>!rfScanState.running&&!!rfScanState.completedAt,null,{timeout:30000});
+ const fixed=await page.evaluate(()=>({total:rfScanState.sourceTotal,complete:rfScanState.results.length,progress:document.getElementById('rfProgressText').textContent}));
+ assert.ok(fixed.total>0);assert.equal(fixed.complete,0);assert.match(fixed.progress,/SIN COMPARABLES|incomplet/);
+ await page.evaluate(()=>window.RadarWorkspace.navigate('watch'));
+ assert.equal(await page.locator('#monitorModeSelect option[value="24X7"]').getAttribute('disabled'),'');
+ await page.evaluate(()=>window.RadarWorkspace.navigate('history'));
+ assert.ok(await page.getByText('Historial y auditoría',{exact:true}).count()>0);
+ assert.deepEqual(exceptions,[]);
+ console.log(JSON.stringify({ok:true,scan,fixed,continuousMonitoringExplicitlyDisabled:true},null,2));
+}finally{await browser.close();}

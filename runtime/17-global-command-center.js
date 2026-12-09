@@ -451,7 +451,7 @@ function mountDashboard(){
   root.innerHTML=`
   <div class="rt-main-grid">
     <section class="rt-card rt-world-card">
-      <div class="rt-map-head"><h2>Mapa de Sentimiento Global</h2><p>Rendimiento regional (últimas 24 hs)</p><span id="rtContextBadge" class="rt-context-badge">🌐 Global</span></div>
+      <div class="rt-map-head"><h2>Mapa de Sentimiento Global</h2><p>Variación de la última rueda visible</p><span id="rtContextBadge" class="rt-context-badge">🌐 Global</span></div>
       <div class="rt-session-box">
         <div id="rtSessionFlag" class="rt-session-flag" aria-label="Banderas de sesiones activas"></div>
         <div class="rt-session-copy"><small>Sesiones activas</small><b id="rtSessionName">Calculando…</b></div>
@@ -530,7 +530,7 @@ function mountDashboard(){
 
   <section class="rt-card rt-opps-card">
     <div class="rt-opps-header">
-      <div class="rt-opps-title"><h2>Oportunidades Argentina</h2><p>Mayor volumen por segmento + evaluación real de oportunidad.</p></div>
+      <div class="rt-opps-title"><h2>Oportunidades Argentina</h2><p>Volumen y criterios técnicos. No es una recomendación.</p></div>
       <div style="display:flex;align-items:center;gap:12px">
         <div class="rt-tabs">
           <button class="rt-tab active" data-rt-filter="all">Todos</button>
@@ -544,7 +544,7 @@ function mountDashboard(){
     <div class="rt-opps-layout">
       <div class="rt-opps-wrap">
         <table class="rt-opps-table">
-          <thead><tr><th>Activo</th><th>Tipo</th><th>Último precio</th><th>Var. 24h</th><th>Volumen / ranking</th><th>Gráfico 20d</th><th>Setup técnico</th><th>Tendencia</th><th>Oportunidad</th><th>Comentario</th></tr></thead>
+          <thead><tr><th>Activo</th><th>Tipo</th><th>Último precio</th><th>Variación observada</th><th>Volumen / ranking</th><th>Gráfico 20d</th><th>Setup técnico</th><th>Tendencia</th><th>Oportunidad</th><th>Comentario</th></tr></thead>
           <tbody id="rtOppsBody"><tr><td colspan="10" class="rt-opps-empty">Analizando oportunidades con datos reales…</td></tr></tbody>
         </table>
       </div>
@@ -1199,12 +1199,15 @@ async function fetchBatch(force=false){
   }finally{clearTimeout(tm)}
 }
 function get(id){const a=ASSET_BY_ID[id];return a?state.markets.get(a.symbol):null}
+function recentMarketBar(item){
+  const quality=window.RadarMarketData?.quality(item)||item?.dataQuality,last=item?.bars?.at(-1),now=Date.now();
+  return !!item?.ok&&quality?.state==='verified'&&Number.isFinite(last?.time)&&now-last.time*1000<4*86400000+12*3600000&&last.time*1000<=now+120000;
+}
 function periodChange(item,period='day'){
-  if(!item)return NaN;
-  if(period==='day'&&Number.isFinite(item.changePct))return item.changePct;
-  const b=item.bars||[];if(b.length<2)return NaN;
-  const back=period==='week'?5:period==='month'?21:1;
-  const last=num(b.at(-1)?.close),prev=num(b[Math.max(0,b.length-1-back)]?.close);
+  if(!recentMarketBar(item))return NaN;
+  const b=item.bars||[],back=period==='week'?5:period==='month'?21:1;
+  if(b.length<=back)return NaN;
+  const last=num(b.at(-1)?.close),prev=num(b.at(-1-back)?.close);
   return Number.isFinite(last)&&Number.isFinite(prev)&&prev!==0?(last/prev-1)*100:NaN;
 }
 function regionChange(key,period='day'){
@@ -1274,7 +1277,8 @@ function renderWatch(){
 function riskModel(){
   const vix=get('vix'),move=get('move'),tnx=get('tnx'),dxy=get('dxy'),eem=get('eem');
   let score=50;
-  const vv=num(vix?.last),mv=num(move?.last);
+  const vv=recentMarketBar(vix)?num(vix?.last):NaN,mv=recentMarketBar(move)?num(move?.last):NaN;
+  if(!Number.isFinite(vv)&&!Number.isFinite(mv))return {score:null,label:'SIN DATOS'};
   if(Number.isFinite(vv))score+=(vv-18)*2.2;
   if(Number.isFinite(mv))score+=(mv-100)*0.18;
   const tc=periodChange(tnx,'day');if(Number.isFinite(tc))score+=clamp(tc*3,-10,10);
@@ -1285,11 +1289,11 @@ function riskModel(){
   return{score,label};
 }
 function renderRisk(){
-  const r=riskModel();$('rtRiskLabel').textContent=r.label;$('rtRiskNeedle').style.left=`${r.score}%`;
+  const r=riskModel();$('rtRiskLabel').textContent=r.label;$('rtRiskNeedle').style.left=`${r.score??50}%`;$('rtRiskNeedle').hidden=r.score===null;
   const v=get('vix'),mv=get('move'),t=get('tnx');
-  $('rtRiskVix').textContent=`VIX ${Number.isFinite(v?.last)?fmt(v.last,1):'—'}`;
-  $('rtRiskMove').textContent=`MOVE ${Number.isFinite(mv?.last)?fmt(mv.last,1):'—'}`;
-  $('rtRiskTnx').textContent=`US10Y ${Number.isFinite(t?.last)?fmt(t.last,2)+'%':'—'}`;
+  $('rtRiskVix').textContent=`VIX ${recentMarketBar(v)&&Number.isFinite(v?.last)?fmt(v.last,1):'—'}`;
+  $('rtRiskMove').textContent=`MOVE ${recentMarketBar(mv)&&Number.isFinite(mv?.last)?fmt(mv.last,1):'—'}`;
+  $('rtRiskTnx').textContent=`US10Y ${recentMarketBar(t)&&Number.isFinite(t?.last)?fmt(t.last,2)+'%':'—'}`;
 }
 
 function focusSeries(item,maxBars=40){
@@ -1371,7 +1375,8 @@ function renderRegionDetail(){
   if(d)$('rtRegionArea').setAttribute('d',`${d} L512,86 L8,86 Z`);else $('rtRegionArea').setAttribute('d','');
 }
 function localRiskChange(period='day'){
-  const r=window.RadarDashboardData?.risk||{};
+  const r=window.RadarDashboardData?.risk||{},t=Date.parse(r.date||'');
+  if(r.status==='STALE'||r.isLkg||!Number.isFinite(t)||Date.now()-t>5*86400000)return NaN;
   if(period==='day')return num(r.change);
   const h=(r.history||[]).map(x=>num(x.value)).filter(Number.isFinite);
   const back=period==='week'?5:21;if(h.length<=back)return NaN;
@@ -1386,17 +1391,18 @@ function scoreArgentina(period){
     {v:periodChange(get('dxy'),period),good:-1,w:.9},
     {v:localRiskChange(period),good:-1,w:1.5}
   ];
-  let score=0,used=0;
+  let score=0,used=0,count=0;
   for(const x of values){
-    if(!Number.isFinite(x.v)||Math.abs(x.v)<.02)continue;
-    score+=(x.v>0?1:-1)*x.good*x.w;used+=x.w;
+    if(!Number.isFinite(x.v))continue;
+    if(Math.abs(x.v)>=.02)score+=(x.v>0?1:-1)*x.good*x.w;used+=x.w;count++;
   }
-  return used?score/used:0;
+  return count>=3?score/used:NaN;
 }
 function trafficState(score){
-  if(score>.2)return{key:'positive',label:'POSITIVO',copy:'Mejora en bonos y flujo de capitales.'};
-  if(score<-.2)return{key:'negative',label:'NEGATIVO',copy:'Mayor aversión al riesgo y presión local.'};
-  return{key:'neutral',label:'NEUTRAL',copy:'Lateral, con volatilidad.'};
+  if(!Number.isFinite(score))return{key:'unknown',label:'SIN BASE SUFICIENTE',copy:'Faltan indicadores verificables para esta ventana.'};
+  if(score>.2)return{key:'positive',label:'SEÑALES FAVORABLES',copy:'Predominan variaciones que el radar interpreta como favorables.'};
+  if(score<-.2)return{key:'negative',label:'SEÑALES DE CAUTELA',copy:'Predominan variaciones asociadas a un contexto más exigente.'};
+  return{key:'neutral',label:'SEÑALES MIXTAS',copy:'Las variables observadas no marcan una dirección común.'};
 }
 function trafficDrivers(period){
   const raw=[
@@ -1410,14 +1416,14 @@ function trafficDrivers(period){
   return raw.map(v=>({v,h:clamp(22+Math.abs(v)/max*48,22,70)}));
 }
 function trafficNarrative(period,s){
-  if(period==='month'&&s.key==='positive')return'Tendencia alcista si se sostienen las señales.';
+  if(period==='month'&&s.key==='positive')return'Las señales observadas en 21 ruedas son mayormente favorables.';
   return s.copy;
 }
 function scoreContext(period){
   const ctx=contextInfo();if(ctx.isArgentina||state.scope==='global')return scoreArgentina(period);
   const local=regionChange(state.selectedRegion,period),vix=periodChange(get('vix'),period),dxy=periodChange(get('dxy'),period),tnx=periodChange(get('tnx'),period);
   const vals=[{v:local,good:1,w:1.8},{v:vix,good:-1,w:1},{v:dxy,good:-1,w:.6},{v:tnx,good:-1,w:.6}];
-  let score=0,used=0;for(const x of vals){if(!Number.isFinite(x.v)||Math.abs(x.v)<.02)continue;score+=(x.v>0?1:-1)*x.good*x.w;used+=x.w}return used?score/used:0;
+  let score=0,used=0,count=0;for(const x of vals){if(!Number.isFinite(x.v))continue;if(Math.abs(x.v)>=.02)score+=(x.v>0?1:-1)*x.good*x.w;used+=x.w;count++}return Number.isFinite(local)&&count>=3?score/used:NaN;
 }
 function renderTraffic(){
   const ctx=contextInfo(),defs=[['Hoy','day'],['Semana','week'],['Mes','month']];
@@ -1761,6 +1767,7 @@ function renderOpportunities(){
 function renderAll(){
   if(!$('rtGlobalRadar'))return;
   renderMap();renderWatch();renderRisk();renderRegionDetail();renderTraffic();renderSignals();renderOpportunities();
+  window.dispatchEvent(new CustomEvent('radar:market-brief-refresh'));
   if($('rtRegionalDecisionCenter')&&!$('rtRegionalDecisionCenter').hidden)renderRegionalDecisionCenter();
 }
 
