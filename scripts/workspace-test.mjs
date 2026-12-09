@@ -41,6 +41,11 @@ try {
    assert.match(await page.locator('#radarSourcesList').innerText(),/Binance|BTC|Yahoo/);
    await page.keyboard.press('Escape');
    await page.locator('#radarResetChart').click();
+   const sovereign=await page.evaluate(async()=>{
+    marketIntel.arCurve=await loadArCurve();renderCurves();
+    return {points:document.querySelectorAll('#arCurveChart circle').length,note:document.getElementById('arCurveSpreads').textContent};
+   });
+   assert.equal(sovereign.points,2);assert.match(sovereign.note,/07\/12\/2026.*referencia.*MEP/);
    const downloadPromise=page.waitForEvent('download');
    await page.locator('#rtGlobalAppbar + .radar-utilitybar [data-radar-tool="export"]').click();
    const download=await downloadPromise;

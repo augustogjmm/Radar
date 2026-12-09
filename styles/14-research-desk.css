@@ -101,3 +101,9 @@ html body .rt-global-shell :is(.rt-note,.rt-opps-card small) { color: var(--desk
   html body :is(#rtGlobalAppbar,#rtTopOpportunities,#rtWatchlistWorkstation,#rtRegionalDecisionCenter)
   :is(.rt-nav,.rto-nav,.rtw-nav,.rdc-nav) button { min-height: 40px !important; padding-inline: 9px !important; }
 }
+
+.radar-sovereign-chart { height: auto !important; min-height: 140px; width: 100%; }
+.radar-sovereign-chart circle:focus { outline: none; stroke: white; stroke-width: 2.5; }
+.radar-sovereign-legend { display:flex; flex-wrap:wrap; gap:8px 18px; padding:5px 9px; color:var(--desk-muted); font-size:11px; }
+.radar-sovereign-legend span::before { content:''; display:inline-block; width:8px; height:8px; margin-inline-end:6px; border-radius:50%; background:#70d8ab; }
+.radar-sovereign-legend span + span::before { background:#aeabff; }

@@ -1,5 +1,7 @@
+import {IAMC_URL,parseSovereignReference} from '../cloudflare/sovereign-reference.mjs';
 const UA='Mozilla/5.0 RadarTecnico/5.0';
 const BYMA='https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free';
+const BINANCE_PUBLIC='https://data-api.binance.vision';
 
 function send(res,status,body,headers={}){
   res.statusCode=status;
@@ -316,7 +318,7 @@ async function cryptoKlinesDetailed(url){
   const symbol=(url.searchParams.get('symbol')||'BTCUSDT').replace(/[\/-]/g,'').toUpperCase(),interval=url.searchParams.get('interval')||'1h';
   let primaryError='';
   try{
-    const rows=await getJson('https://api.binance.com/api/v3/klines?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(interval)+'&limit=1000',{timeout:16000});
+    const rows=await getJson(BINANCE_PUBLIC+'/api/v3/klines?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(interval)+'&limit=1000',{timeout:16000});
     if(!Array.isArray(rows)||rows.length<30)throw new Error('Binance histórico insuficiente');
     return {rows,source:'Binance Spot',fallback:false};
   }catch(e){primaryError=String(e?.message||e)}
@@ -361,8 +363,8 @@ async function binanceUniverse(url){
   let primaryError='';
   try{
     const [ex,tickers]=await Promise.all([
-      getJson('https://api.binance.com/api/v3/exchangeInfo',{timeout:18000}),
-      getJson('https://api.binance.com/api/v3/ticker/24hr',{timeout:18000})
+      getJson(BINANCE_PUBLIC+'/api/v3/exchangeInfo',{timeout:18000}),
+      getJson(BINANCE_PUBLIC+'/api/v3/ticker/24hr',{timeout:18000})
     ]);
     const vol=new Map((Array.isArray(tickers)?tickers:[]).map(x=>[x.symbol,Number(x.quoteVolume)||0]));
     let items=(ex.symbols||[]).filter(x=>x.status==='TRADING'&&x.quoteAsset==='USDT'&&x.isSpotTradingAllowed!==false).map(x=>({symbol:x.symbol,baseAsset:x.baseAsset,quoteAsset:x.quoteAsset,quoteVolume:vol.get(x.symbol)||0})).sort((a,b)=>b.quoteVolume-a.quoteVolume||a.symbol.localeCompare(b.symbol));
@@ -544,7 +546,7 @@ async function bymaFixedIncome(url){
   let source='Open BYMADATA public-bonds + negociable-obligations',fallback=false,liquidityVerified=true;
   if(!items.length&&['all','public','sovereign'].includes(kind)){
     try{
-      const curve=await fixedIncomeCurve();
+      const curve=await primaryFixedIncomeCurve();
       const fallbackItems=(curve.bonds||[]).map(b=>({
         symbol:String(b.ticker||'').toUpperCase(),
         type:'bond',
@@ -712,7 +714,7 @@ async function ecoBond(url){
 
 const sovereignSource='CompararFondos';
 const sovereignQuotes=()=>getJson('https://compararfondos.com.ar/api/bonos',{timeout:12000});
-async function fixedIncomeCurve(){
+async function primaryFixedIncomeCurve(){
   const x=await sovereignQuotes();
   const rows=Array.isArray(x?.bonds)?x.bonds:arr(x),bonds=[];
   for(const b of rows){
@@ -730,6 +732,16 @@ async function fixedIncomeCurve(){
   bonds.sort((a,b)=>a.duration-b.duration);
   if(new Set(bonds.map(b=>b.ticker)).size<2)throw new Error('sin suficientes soberanos con métricas USD verificables');
   return {available:true,source:sovereignSource,updated:new Date().toISOString(),bonds};
+}
+let recentIamc=null;
+async function fixedIncomeCurve(){
+  try{return await primaryFixedIncomeCurve();}
+  catch{
+    if(recentIamc&&Date.now()-recentIamc.receivedAt<15*60e3)return recentIamc.result;
+    const raw=await request(IAMC_URL,{timeout:12000,headers:{accept:'text/html'}});
+    const result=parseSovereignReference(raw,arDate());
+    recentIamc={receivedAt:Date.now(),result};return result;
+  }
 }
 const releaseInfo=(context={})=>({release:'5.3.0',gitSha:context.gitSha||globalThis.process?.env?.VERCEL_GIT_COMMIT_SHA||null,runtime:context.runtime||'vercel-serverless'});
 async function deepHealth(context){
@@ -762,7 +774,7 @@ async function deepHealth(context){
     }),
     run('Renta fija curva',false,async()=>{
       const x=await fixedIncomeCurve();if(!Array.isArray(x.bonds)||x.bonds.length<2)throw new Error('curva soberana insuficiente');
-      return {count:x.bonds.length,source:x.source};
+      return {count:x.bonds.length,source:x.source,asOf:x.asOf,reference:!!x.reference};
     }),
     run('Riesgo país',false,async()=>{
       const x=await riskNow();if(!(num(x?.value)>0))throw new Error('riesgo país no disponible');
@@ -794,7 +806,7 @@ async function deepHealth(context){
   });
   const criticalFailures=checks.filter(x=>x.critical&&!x.ok);
   const optionalFailures=checks.filter(x=>!x.critical&&!x.ok);
-  const referenceChecks=checks.filter(x=>x.ok&&x.detail?.fallback);
+  const referenceChecks=checks.filter(x=>x.ok&&(x.detail?.fallback||x.detail?.reference));
   return {ok:criticalFailures.length===0,status:criticalFailures.length?'DEGRADED':optionalFailures.length||referenceChecks.length?'PARTIAL':'OK',...releaseInfo(context),checkedAt:new Date().toISOString(),durationMs:Date.now()-started,criticalFailures:criticalFailures.length,optionalFailures:optionalFailures.length,referenceChecks:referenceChecks.length,checks};
 }
 
@@ -838,7 +850,7 @@ async function handler(req,res,context={}){
     if(p==='/api/treasury-curve')return send(res,200,await treasuryCurve());
     if(p==='/api/fixed-income/curve'){
       try{return send(res,200,await fixedIncomeCurve());}
-      catch{return send(res,503,{available:false,source:sovereignSource,bonds:[],message:'Curva soberana USD sin datos verificables de la fuente.'},{'cache-control':'no-store, max-age=0'});}
+      catch{return send(res,503,{available:false,source:sovereignSource,bonds:[],message:'Curva soberana USD sin datos verificables de CompararFondos ni BYMA/IAMC.'},{'cache-control':'no-store, max-age=0'});}
     }
     if(p==='/api/eco/bond')return send(res,200,await ecoBond(url));
     if(p==='/api/local-rates')return send(res,200,await localRates());
@@ -877,4 +889,5 @@ async function handler(req,res,context={}){
     return send(res,502,{error:'UPSTREAM_ERROR',path:p,message:String(e?.message||e)});
   }
 }
+export {request,compactYahooChart};
 export default handler;

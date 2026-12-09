@@ -18,8 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Wait for deployed commit and certify live providers
+      - name: Verify deployed commit and gate live providers
         env:
-          RADAR_URL: https://radar-lovat-five.vercel.app
+          RADAR_URL: https://radar-tecnico.augusto-garciajm.workers.dev
           EXPECTED_SHA: ${{ github.sha }}
         run: node scripts/production-health-check.mjs

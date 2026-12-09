@@ -1,12 +1,9 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import apiHandler from '../api/[...path].js';
 
 const root=process.cwd();
-const apiSource=await fs.readFile(path.join(root,'api','[...path].js'),'utf8');
-const apiModule=await import('data:text/javascript;base64,'+Buffer.from(apiSource).toString('base64'));
-const apiHandler=apiModule.default;
 
 const mime=new Map([
   ['.html','text/html; charset=utf-8'],['.js','text/javascript; charset=utf-8'],['.css','text/css; charset=utf-8'],

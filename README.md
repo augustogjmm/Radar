@@ -2,7 +2,7 @@
 
 > **Proyecto personal de ingeniería y arquitectura:** integración de fuentes financieras, backend serverless, caché, controles de calidad de datos y pruebas automatizadas. El propósito es demostrar diseño de servicios y confiabilidad operacional, sin atribuir rentabilidad financiera al producto.
 
-**[Portfolio ejecutivo de Augusto García Juárez Matorras](PORTFOLIO.md)** · [Casos profesionales de arquitectura y liderazgo](docs/EXECUTIVE_CASE_STUDIES.md) · [Demostración](https://radar-lovat-five.vercel.app)
+**[Portfolio ejecutivo de Augusto García Juárez Matorras](PORTFOLIO.md)** · [Casos profesionales de arquitectura y liderazgo](docs/EXECUTIVE_CASE_STUDIES.md) · [Demostración](https://radar-tecnico.augusto-garciajm.workers.dev)
 
 ---
 
@@ -76,10 +76,10 @@ node scripts/workspace-test.mjs
 
 No se agregaron proveedores pagos. Las cuotas y disponibilidad de los servicios gratuitos siguen condicionando la operación; la caché reduce consultas, pero no garantiza costo cero ni disponibilidad absoluta.
 
-## Vista previa de Cloudflare Workers
+## Implementación en Cloudflare Workers
 
-La rama de revisión incluye un adaptador nativo en `cloudflare/worker.mjs`. El frontend comparte las mismas rutas `/api/*` que Vercel. Ejecutá `node scripts/radar-assets.mjs` para generar `dist-radar/`, el único directorio que se debe publicar como assets. La configuración necesita un binding `ASSETS` y puede declarar `RADAR_GIT_SHA` para identificar el commit servido. No se requieren secretos, cuentas de trading ni almacenamiento remoto para el núcleo.
+La migración incluye un adaptador nativo en `cloudflare/worker.mjs`. El frontend comparte las mismas rutas `/api/*` que Vercel. Ejecutá `node scripts/radar-assets.mjs` para generar `dist-radar/`, el único directorio que se debe publicar como assets. La configuración necesita un binding `ASSETS` y puede declarar `RADAR_GIT_SHA` para identificar el commit servido. No se requieren secretos, cuentas de trading ni almacenamiento remoto para el núcleo.
 
-El diagnóstico profundo distingue `OK` (sin observaciones), `PARTIAL` (fuente opcional ausente o alternativa de referencia) y `DEGRADED` (fuente crítica no disponible). Una referencia BTC/USD de Yahoo no valida una señal BTC/USDT de Binance. Si la fuente de la curva soberana USD no devuelve métricas verificables, se señala la falta de datos; no se construye una curva aproximada. El verificador de producción mantiene el criterio estricto de certificación: no pasa con salud parcial.
+El diagnóstico profundo distingue `OK` (sin observaciones), `PARTIAL` (fuente opcional ausente o alternativa de referencia) y `DEGRADED` (fuente crítica no disponible). Una referencia BTC/USD de Yahoo no valida una señal BTC/USDT de Binance. La curva soberana puede usar el último cierre público de BYMA/IAMC, indicando la fecha y la base de valuación MEP, sin presentarlo como precio operable ni como información intradiaria. Si ninguna fuente tiene datos verificables, el gráfico no estima rendimientos. El verificador no aprueba si una fuente crítica falla o solo ofrece una referencia. Una referencia de cierre en una sección opcional queda como advertencia visible.
 
 El cambio de dominio no mueve automáticamente la cartera, listas o historial. Usá un respaldo JSON de Radar si ya tenés uno. Las capturas y las pruebas de navegador usan datos de prueba, no cotizaciones actualizadas.

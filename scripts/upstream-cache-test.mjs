@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-const source=await fs.readFile(new URL('../api/[...path].js',import.meta.url),'utf8');
-const {request,compactYahooChart}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {request,compactYahooChart};').toString('base64'));
+import {request,compactYahooChart} from '../api/[...path].js';
 test('upstream public reads are coalesced and warm-cached',async()=>{
  const previous=globalThis.fetch;let calls=0;
  globalThis.fetch=async()=>{calls++;await new Promise(r=>setTimeout(r,10));return new Response('{"value":123}');};

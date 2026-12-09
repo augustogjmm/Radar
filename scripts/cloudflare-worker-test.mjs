@@ -23,7 +23,7 @@ test('health identifies the actual runtime and release, and preserves API method
 test('the crypto endpoint distinguishes closed source and alternative currency without changing the rows contract',async()=>{
  const get=globalThis.fetch, now=Math.floor(Date.now()/3600e3)*3600;
  globalThis.fetch=async source=>{
-  if(String(source).includes('api.binance.com'))return new Response('provider unavailable',{status:403});
+  if(String(source).includes('data-api.binance.vision'))return new Response('provider unavailable',{status:403});
   const timestamp=Array.from({length:50},(_,i)=>now-(50-i)*3600);
   const q=Object.fromEntries([['open',100],['high',102],['low',99],['close',101],['volume',250]].map(([k,v])=>[k,timestamp.map(()=>v)]));
   return Response.json({chart:{result:[{timestamp,indicators:{quote:[q]}}]}});
@@ -46,4 +46,18 @@ test('sovereign curve outage reports the missing source without fabricating yiel
   const body=await response.json();
   assert.equal(body.available,false);assert.equal(body.source,'CompararFondos');assert.deepEqual(body.bonds,[]);
  }finally{globalThis.fetch=original;}
+});
+
+test('BYMA/IAMC dates the observed EOD curve and discards mixed-currency, illiquid and malformed observations',async()=>{
+ const {parseSovereignReference}=await import('../cloudflare/sovereign-reference.mjs');
+ const row={seg:'sob',me:'USD',mp:'USD',fxr:'MEP',ytm:12,dm:3,vol:12,par:70,px:95,fv:'2030-01-01'};
+ const html='<script id="payload" type="application/json">'+JSON.stringify({tp:{fecha:'2026-12-07',rows:[
+  {...row,tk:'AL30',ley:'ARG'},{...row,tk:'GD30',ley:'NY',ytm:11},
+  {...row,tk:'GD35',ley:'NY',vol:0},{...row,tk:'AE38',ley:'ARG',fxr:'CCL'},{...row,tk:'AL41',ley:'ARG',ytm:null}
+ ]}})+'</script>';
+ const read=parseSovereignReference(html,'2026-12-09');
+ assert.equal(read.reference,true);assert.equal(read.asOf,'2026-12-07');assert.equal(read.source,'BYMA / IAMC');
+ assert.deepEqual(read.bonds.map(b=>[b.ticker,b.tir,b.precio]),[['AL30',12,null],['GD30',11,null]]);
+ assert.throws(()=>parseSovereignReference(html,'2026-12-19'),/fecha/);
+ assert.throws(()=>parseSovereignReference(html,'2026-12-05'),/fecha/);
 });
