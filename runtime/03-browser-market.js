@@ -1436,7 +1436,7 @@ async function fetchCedearUniverse(liquidOnly=false){
 }
 async function fetchCryptoTop100(){
  const j=await fetchJsonOrThrow('/api/binance/universe?top=100','Binance');
- if(!Array.isArray(j?.items)||!j.items.length)throw new Error('Binance no devolvió el Top 100 Spot USDT.');
+ if(!Array.isArray(j?.items)||!j.items.length)throw new Error('No hay pares Spot USDT disponibles.');
  return j;
 }
 async function fetchArgentinaUniverse(mode='all'){
@@ -2385,9 +2385,9 @@ async function scannerUniverseItems(){
  }
 
  if(u==='crypto100'){
-   $('scanUniverseInfo').textContent='Universo: descargando Top 100 Spot USDT por volumen de Binance…';
+   $('scanUniverseInfo').textContent='Universo: consultando pares Spot USDT…';
    const j=await fetchCryptoTop100();
-   $('scanUniverseInfo').innerHTML=`Universo: <span class="scan-no-limit">${j.count} pares crypto</span> · ordenados por volumen 24h · fuente Binance.`;
+   $('scanUniverseInfo').textContent=`${j.count} pares cripto · ${j.source||'fuente sin identificar'}${j.fallback?' · universo de referencia':' · volumen 24 h en USDT'}.`;
    return j.items.map(x=>({symbol:x.symbol,type:'crypto',panel:x}));
  }
 
@@ -2528,7 +2528,7 @@ async function fetchScannerSeries(item,key){
  if(!tf)throw new Error('Temporalidad no disponible para este mercado.');
  if(type==='crypto'){
    const data=await fetchBinance(symbol,tf.interval), quality=window.RadarMarketData?.quality(data);
-   return{data,type,symbol,tfs,provider:quality?.source||'Binance Spot',providerFallback:quality?.fallback===true};
+   return{data,type,symbol,tfs,provider:quality?.source||'Crypto Spot',providerFallback:quality?.fallback===true};
  }
  if(type==='stock'){
    const quiet=!!item?.panel?.source && item.panel.source==='cedear-underlying';

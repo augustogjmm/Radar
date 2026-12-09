@@ -80,7 +80,7 @@ function populateSources(records) {
  for(const q of ordered){
    const row=document.createElement('div');row.className='radar-source-row';row.dataset.state=q.state;
    const label=document.createElement('strong');const path=(q.key||'').split('?')[0];
-   const service=path.startsWith('/api/byma/')?'BYMADATA':path.startsWith('/api/yahoo')?'Yahoo Finance':path.startsWith('/api/binance')?'Binance':path.startsWith('/api/treasury')?'FRED / Treasury':path.includes('fixed-income')?'Renta fija':path.includes('/dashboard/')?'Mercado argentino':'Fuente de mercado';
+   const service=path.startsWith('/api/byma/')?'BYMADATA':path.startsWith('/api/yahoo')?'Yahoo Finance':path.startsWith('/api/binance')?'Cripto Spot':path.startsWith('/api/treasury')?'FRED / Treasury':path.includes('fixed-income')?'Renta fija':path.includes('/dashboard/')?'Mercado argentino':'Fuente de mercado';
    label.textContent=q.source||service;
    const status=document.createElement('span');status.textContent=labels[q.state]||'No verificada';
    const time=document.createElement('small');time.textContent=sourceTime(q.observedAt)+(q.fallback&&q.quote==='USD'?' · USD de referencia':'');

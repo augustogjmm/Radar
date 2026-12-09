@@ -810,7 +810,7 @@ async function loadAll(){
        }catch(e){errors.push(`${tf.label}: ${e.message||e}`)}
      }
      if(!Object.keys(state.datasets).length)throw new Error(errors.join(' | ')||'Sin datos');
-     state.source=type==='crypto'?'Binance Spot':'Yahoo Finance';
+     state.source=type==='crypto'?(window.RadarMarketData?.quality(state.datasets.short||Object.values(state.datasets)[0])?.source||'Crypto Spot'):'Yahoo Finance';
    }
 
    for(const[k,data]of Object.entries(state.datasets)){

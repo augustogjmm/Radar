@@ -403,9 +403,9 @@ function intervalSeconds(x){return {'15m':900,'30m':1800,'1h':3600,'60m':3600,'4
 
 async function fetchBinance(symbol,interval){
  const u=`/api/binance?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`;
- const r=await fetch(u); if(!r.ok){let t='';try{t=await r.text()}catch{};throw new Error(t||('Binance '+r.status))}
+ const r=await fetch(u); if(!r.ok){let t='';try{t=await r.text()}catch{};throw new Error(t||('Cripto Spot '+r.status))}
  const a=await r.json();
- if(!Array.isArray(a)||!a.length)throw new Error('Sin datos Binance');
+ if(!Array.isArray(a)||!a.length)throw new Error('Sin datos de cripto Spot');
  const n=v=>v==null||v===''?NaN:Number(v);
  const out=a.map(x=>({time:Math.floor(n(x[0])/1000),open:n(x[1]),high:n(x[2]),low:n(x[3]),close:n(x[4]),volume:n(x[5])}))
   .filter(x=>[x.time,x.open,x.high,x.low,x.close].every(Number.isFinite)&&x.time>0&&x.low>0&&x.high>=Math.max(x.open,x.close)&&x.low<=Math.min(x.open,x.close));

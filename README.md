@@ -14,7 +14,7 @@ Radar es un producto personal de análisis de mercados y cartera. La versión we
 
 ## Núcleo publicado
 
-- Datos de mercado: Yahoo Finance, Binance, Open BYMADATA, DolarApi, ArgentinaDatos, BCRA, FRED/Treasury y CompararFondos.
+- Datos de mercado: Yahoo Finance, Kraken Spot / Binance, Open BYMADATA, DolarApi, ArgentinaDatos, BCRA, FRED/Treasury y CompararFondos.
 - Análisis técnico individual para acciones/ADRs, CEDEAR/acciones argentinas y cripto.
 - Escáner de renta variable/cripto.
 - Escáner y ficha de renta fija.
@@ -80,6 +80,6 @@ No se agregaron proveedores pagos. Las cuotas y disponibilidad de los servicios 
 
 La migración incluye un adaptador nativo en `cloudflare/worker.mjs`. El frontend comparte las mismas rutas `/api/*` que Vercel. Ejecutá `node scripts/radar-assets.mjs` para generar `dist-radar/`, el único directorio que se debe publicar como assets. La configuración necesita un binding `ASSETS` y puede declarar `RADAR_GIT_SHA` para identificar el commit servido. No se requieren secretos, cuentas de trading ni almacenamiento remoto para el núcleo.
 
-El diagnóstico profundo distingue `OK` (sin observaciones), `PARTIAL` (fuente opcional ausente o alternativa de referencia) y `DEGRADED` (fuente crítica no disponible). Una referencia BTC/USD de Yahoo no valida una señal BTC/USDT de Binance. La curva soberana puede usar el último cierre público de BYMA/IAMC, indicando la fecha y la base de valuación MEP, sin presentarlo como precio operable ni como información intradiaria. Si ninguna fuente tiene datos verificables, el gráfico no estima rendimientos. El verificador no aprueba si una fuente crítica falla o solo ofrece una referencia. Una referencia de cierre en una sección opcional queda como advertencia visible.
+El diagnóstico profundo distingue `OK` (sin observaciones), `PARTIAL` (fuente opcional ausente o alternativa de referencia) y `DEGRADED` (fuente crítica no disponible). Kraken Spot es la fuente cripto primaria en Cloudflare; la interfaz identifica el mercado real de la serie. Una referencia BTC/USD de Yahoo no valida una señal BTC/USDT. La curva soberana puede usar el último cierre público de BYMA/IAMC, indicando la fecha y la base de valuación MEP, sin presentarlo como precio operable ni como información intradiaria. Si ninguna fuente tiene datos verificables, el gráfico no estima rendimientos. El verificador no aprueba si una fuente crítica falla o solo ofrece una referencia. Una referencia de cierre en una sección opcional queda como advertencia visible.
 
 El cambio de dominio no mueve automáticamente la cartera, listas o historial. Usá un respaldo JSON de Radar si ya tenés uno. Las capturas y las pruebas de navegador usan datos de prueba, no cotizaciones actualizadas.

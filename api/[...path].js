@@ -1,3 +1,4 @@
+import {krakenHost,krakenMinutes,krakenPair,krakenBars,krakenUniverse} from '../cloudflare/kraken-market.mjs';
 import {IAMC_URL,parseSovereignReference} from '../cloudflare/sovereign-reference.mjs';
 const UA='Mozilla/5.0 RadarTecnico/5.0';
 const BYMA='https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free';
@@ -314,23 +315,29 @@ async function yahooCryptoKlines(symbol,interval){
   u.searchParams.set('symbol',base+'-USD');u.searchParams.set('interval',spec.interval);u.searchParams.set('range',spec.range);
   return yahooCryptoRows(await yahoo(u),spec.aggregateSeconds);
 }
-async function cryptoKlinesDetailed(url){
+async function cryptoKlinesDetailed(url, runtime){
   const symbol=(url.searchParams.get('symbol')||'BTCUSDT').replace(/[\/-]/g,'').toUpperCase(),interval=url.searchParams.get('interval')||'1h';
-  let primaryError='';
-  try{
-    const rows=await getJson(BINANCE_PUBLIC+'/api/v3/klines?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(interval)+'&limit=1000',{timeout:16000});
+  const bins=async()=>{
+    const rows=await getJson(BINANCE_PUBLIC+'/api/v3/klines?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(interval)+'&limit=1000',{timeout:7500});
     if(!Array.isArray(rows)||rows.length<30)throw new Error('Binance histórico insuficiente');
     return {rows,source:'Binance Spot',fallback:false};
-  }catch(e){primaryError=String(e?.message||e)}
+  };
+  const kraken=async()=>{
+    const pair=krakenPair(symbol),minutes=krakenMinutes[interval];
+    if(!pair||!minutes)throw new Error('Par o temporalidad no disponible en Kraken');
+    const raw=await getJson(krakenHost+'/OHLC?pair='+pair.id+'&interval='+minutes,{timeout:7500});
+    return {rows:krakenBars(raw,pair.id),source:'Kraken Spot',fallback:false};
+  };
+  const errors=[];
+  for(const provider of runtime==='cloudflare-workers'?[kraken,bins]:[bins,kraken]){
+    try{return await provider()}catch(e){errors.push(String(e?.message||e).slice(0,180));}
+  }
   try{
     const rows=await yahooCryptoKlines(symbol,interval);
-    return {rows,source:'Yahoo Finance Crypto',fallback:true,primaryError};
+    return {rows,source:'Yahoo Finance Crypto',fallback:true,primaryError:errors.join(' | ')};
   }catch(e){
-    throw new Error('Crypto sin proveedor disponible. Binance: '+primaryError+' | Yahoo: '+String(e?.message||e));
+    throw new Error('Crypto sin proveedor disponible: '+[...errors,String(e?.message||e)].join(' | '));
   }
-}
-async function binanceKlines(url){
-  return (await cryptoKlinesDetailed(url)).rows;
 }
 async function coinGeckoUniverse(url,primaryError=''){
   const top=Math.max(0,Number(url.searchParams.get('top'))||0),limit=Math.min(100,Math.max(top||60,30));
@@ -353,27 +360,35 @@ async function yahooCryptoUniverse(url,errors=[]){
   const symbols=bases.map(x=>x+'-USD'),u=new URL('https://radar.local/api/yahoo-batch');
   u.searchParams.set('symbols',symbols.join(','));u.searchParams.set('range','5d');u.searchParams.set('interval','1d');
   const batch=await yahooBatch(u),available=new Set((batch.items||[]).filter(x=>x.ok).map(x=>String(x.symbol||'').replace('-USD','').toUpperCase()));
-  let items=bases.filter(x=>available.has(x)).map((base,i)=>({symbol:base+'USDT',baseAsset:base,quoteAsset:'USDT',quoteVolume:Math.max(1,bases.length-i)}));
+  let items=bases.filter(x=>available.has(x)).map(base=>({symbol:base+'USDT',baseAsset:base,quoteAsset:'USDT',quoteVolume:null}));
   if(!items.length)throw new Error('Yahoo Crypto sin universo');
   const totalAvailable=items.length;if(top>0)items=items.slice(0,top);
   return {source:'Yahoo Finance curated crypto fallback',fallback:true,providerErrors:errors,updated:new Date().toISOString(),count:items.length,totalAvailable,top,items};
 }
-async function binanceUniverse(url){
+async function binanceUniverse(url,runtime){
   const top=Math.max(0,Number(url.searchParams.get('top'))||0);
-  let primaryError='';
-  try{
+  const fetchBinanceUniverse=async()=>{
     const [ex,tickers]=await Promise.all([
-      getJson(BINANCE_PUBLIC+'/api/v3/exchangeInfo',{timeout:18000}),
-      getJson(BINANCE_PUBLIC+'/api/v3/ticker/24hr',{timeout:18000})
+      getJson(BINANCE_PUBLIC+'/api/v3/exchangeInfo',{timeout:9000}),
+      getJson(BINANCE_PUBLIC+'/api/v3/ticker/24hr',{timeout:9000})
     ]);
     const vol=new Map((Array.isArray(tickers)?tickers:[]).map(x=>[x.symbol,Number(x.quoteVolume)||0]));
     let items=(ex.symbols||[]).filter(x=>x.status==='TRADING'&&x.quoteAsset==='USDT'&&x.isSpotTradingAllowed!==false).map(x=>({symbol:x.symbol,baseAsset:x.baseAsset,quoteAsset:x.quoteAsset,quoteVolume:vol.get(x.symbol)||0})).sort((a,b)=>b.quoteVolume-a.quoteVolume||a.symbol.localeCompare(b.symbol));
     const totalAvailable=items.length;if(top>0)items=items.slice(0,top);
     if(!items.length)throw new Error('Binance universo vacío');
     return {source:'Binance Spot exchangeInfo',fallback:false,updated:new Date().toISOString(),count:items.length,totalAvailable,top,items};
-  }catch(e){primaryError=String(e?.message||e)}
-  try{return await coinGeckoUniverse(url,primaryError)}
-  catch(e){return await yahooCryptoUniverse(url,[primaryError,String(e?.message||e)])}
+  };
+  const fetchKrakenUniverse=async()=>{
+    const [pairs,tickers]=await Promise.all([getJson(krakenHost+'/AssetPairs',{timeout:9000}),getJson(krakenHost+'/Ticker',{timeout:9000})]);
+    const {items,totalAvailable}=krakenUniverse(pairs,tickers,top);
+    return {source:'Kraken Spot',fallback:false,updated:new Date().toISOString(),count:items.length,totalAvailable,top,items};
+  };
+  const errors=[];
+  for (const provider of runtime==='cloudflare-workers'?[fetchKrakenUniverse,fetchBinanceUniverse]:[fetchBinanceUniverse,fetchKrakenUniverse]){
+    try{return await provider()}catch(e){errors.push(String(e?.message||e).slice(0,180));}
+  }
+  try{return await coinGeckoUniverse(url,errors.join(' | '))}
+  catch(e){return await yahooCryptoUniverse(url,[...errors,String(e?.message||e)])}
 }
 async function bymaEquities(url){
   const mode=url.searchParams.get('mode')||'all';
@@ -765,7 +780,7 @@ async function deepHealth(context){
     }),
     run('Crypto BTC',true,async()=>{
       const u=new URL('https://radar.local/api/binance');u.searchParams.set('symbol','BTCUSDT');u.searchParams.set('interval','1h');
-      const x=await cryptoKlinesDetailed(u),rows=x.rows;if(!Array.isArray(rows)||rows.length<50)throw new Error('klines insuficientes');
+      const x=await cryptoKlinesDetailed(u,context?.runtime),rows=x.rows;if(!Array.isArray(rows)||rows.length<50)throw new Error('klines insuficientes');
       return {bars:rows.length,source:x.source,fallback:x.fallback,primaryError:x.fallback?x.primaryError:undefined};
     }),
     run('Dólar',true,async()=>{
@@ -820,7 +835,7 @@ async function handler(req,res,context={}){
     if(p==='/api/yahoo')return send(res,200,await yahoo(url));
     if(p==='/api/yahoo-batch')return send(res,200,await yahooBatch(url));
     if(p==='/api/binance'){
-      const data=await cryptoKlinesDetailed(url);
+      const data=await cryptoKlinesDetailed(url,context?.runtime);
       return send(res,200,data.rows,{
         'x-radar-source':data.source,'x-radar-fallback':data.fallback?'1':'0',
         // Source and instrument are part of the data contract; do not turn fallback into a cached live quote.
@@ -828,7 +843,7 @@ async function handler(req,res,context={}){
         ...(data.fallback?{'cache-control':'no-store, max-age=0'}:{})
       });
     }
-    if(p==='/api/binance/universe')return send(res,200,await binanceUniverse(url));
+    if(p==='/api/binance/universe')return send(res,200,await binanceUniverse(url,context?.runtime));
     if(p==='/api/byma/equities')return send(res,200,await bymaEquities(url));
     if(p==='/api/byma/cedears')return send(res,200,await bymaCedears(url));
     if(p==='/api/byma/cedears-analysis')return send(res,200,await bymaCedearsAnalysis(url),{'cache-control':'no-store, max-age=0'});

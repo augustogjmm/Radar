@@ -23,7 +23,7 @@ test('health identifies the actual runtime and release, and preserves API method
 test('the crypto endpoint distinguishes closed source and alternative currency without changing the rows contract',async()=>{
  const get=globalThis.fetch, now=Math.floor(Date.now()/3600e3)*3600;
  globalThis.fetch=async source=>{
-  if(String(source).includes('data-api.binance.vision'))return new Response('provider unavailable',{status:403});
+  if(/data-api\.binance\.vision|api\.kraken\.com/.test(String(source)))return new Response('provider unavailable',{status:403});
   const timestamp=Array.from({length:50},(_,i)=>now-(50-i)*3600);
   const q=Object.fromEntries([['open',100],['high',102],['low',99],['close',101],['volume',250]].map(([k,v])=>[k,timestamp.map(()=>v)]));
   return Response.json({chart:{result:[{timestamp,indicators:{quote:[q]}}]}});
@@ -60,4 +60,22 @@ test('BYMA/IAMC dates the observed EOD curve and discards mixed-currency, illiqu
  assert.deepEqual(read.bonds.map(b=>[b.ticker,b.tir,b.precio]),[['AL30',12,null],['GD30',11,null]]);
  assert.throws(()=>parseSovereignReference(html,'2026-12-19'),/fecha/);
  assert.throws(()=>parseSovereignReference(html,'2026-12-05'),/fecha/);
+});
+
+test('Kraken exchange candles keep the requested USDT pair and verified source',async()=>{
+ const original=globalThis.fetch;
+ const now=Math.floor(Date.now()/3600e3)*3600;
+ globalThis.fetch=async source=>{
+  assert.match(String(source),/api.kraken.com\/0\/public\/OHLC\?pair=XBTUSDT&interval=60/);
+  const values=Array.from({length:40},(_,i)=>[now-(39-i)*3600,'100','102','99','101','100','250',11]);
+  return Response.json({error:[],result:{XBTUSDT:values,last:now}});
+ };
+ try{
+  const r=await radarFetch(req('/api/binance?symbol=BTCUSDT&interval=1h'),{});
+  assert.equal(r.status,200); assert.equal(r.headers.get('x-radar-source'),'Kraken Spot');
+  assert.equal(r.headers.get('x-radar-fallback'),'0');assert.equal(r.headers.get('x-radar-quote'),'PAIR');
+  assert.equal((await r.json())[0][5],'250');
+  const {krakenBars}=await import('../cloudflare/kraken-market.mjs');
+  assert.throws(()=>krakenBars({error:[],result:{XBTUSD:[]}},'XBTUSDT'),/par solicitado/);
+ }finally{globalThis.fetch=original;}
 });

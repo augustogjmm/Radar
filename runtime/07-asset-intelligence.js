@@ -164,7 +164,7 @@ async function loadAssetProfile(type,actual){
        sector:'Criptoactivos',
        industry:'Activo digital',
        country:'Global',
-       market:'Binance Spot',
+       market:'Cripto Spot',
        currency:quote||'—',
        instrumentType:'Par crypto'
      });
