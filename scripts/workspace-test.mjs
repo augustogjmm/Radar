@@ -41,6 +41,8 @@ try {
    assert.match(await page.locator('#radarSourcesList').innerText(),/Kraken|Cripto Spot|BTC|Yahoo/);
    await page.keyboard.press('Escape');
    await page.locator('#radarResetChart').click();
+   const visibleSource=await page.evaluate(()=>window.RadarMarketData.quality(state.analyses.short.data)?.source);
+   assert.equal(visibleSource,'Kraken Spot');
    const sovereign=await page.evaluate(async()=>{
     marketIntel.arCurve=await loadArCurve();renderCurves();
     return {points:document.querySelectorAll('#arCurveChart circle').length,note:document.getElementById('arCurveSpreads').textContent};

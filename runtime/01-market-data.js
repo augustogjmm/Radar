@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const transport = window.fetch.bind(window);
-const STORE = 'radar_market_cache_v1', MAX_BYTES = 2500000, MAX_ENTRIES = 24;
+const STORE = 'radar_market_cache_v2', MAX_BYTES = 2500000, MAX_ENTRIES = 24;
 const cache = new Map(), pending = new Map(), qualities = new WeakMap(), records = new Map();
 const marketPath = /^\/api\/(?:yahoo(?:-batch)?|binance(?:\/universe)?|byma\/(?:history|scan-history|quote|equities|cedears|cedears-analysis|fixed-income)|dashboard\/(?:fx-current|history|inflation-current|risk)|fixed-income\/curve|local-rates|treasury(?:-curve|-series|-official-series))$/;
 const ignored = new Set(['_', 'ts', 'fresh', 'quiet']);
@@ -101,9 +101,11 @@ async function request(input,init,url,key) {
   const text = await r.text(); let data;
   try { data = JSON.parse(text); } catch { throw new Error('Respuesta de mercado inválida'); }
   if (!r.ok || !usable(data)) throw new Error('Fuente no disponible' + (r.ok ? '' : ' (HTTP ' + r.status + ')'));
-  const observedAt = Date.now(), fallback = r.headers.get('x-radar-fallback')==='1';
+  const observedAt = Date.now();
   const source = r.headers.get('x-radar-source') || (typeof data.source==='string'?data.source:'');
   const quote = r.headers.get('x-radar-quote') || '';
+  const fallback = r.headers.get('x-radar-fallback')==='1'||data.reference===true||
+   (url.pathname==='/api/binance'&&(!['Binance Spot','Kraken Spot'].includes(source)||quote!=='PAIR'||r.headers.get('x-radar-fallback')!=='0'));
   const q = {state:data.status==='STALE'||data.isLkg||data.stale===true?'stale':fallback?'reference':'verified',observedAt,ttl:ttl(url),cached:false,key,source,fallback,quote};
   if(q.state==='verified'||q.state==='reference'){cache.delete(key); cache.set(key,{text,observedAt,source,fallback,quote}); persist();} notify(key,q);
   return response(text,q,r.status);

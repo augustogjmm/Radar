@@ -106,3 +106,13 @@ test('an alternative transport cannot be mislabeled or enable a signal, includin
  assert.equal(again.window.RadarMarketData.quality(cached).state,'reference');
  assert.equal(again.window.RadarMarketData.quality(cached).observedAt,provenance.observedAt);
 });
+test('crypto data without transport provenance never unlocks a trade plan',async()=>{
+ const payload=JSON.stringify([[Date.now(),'100','102','99','101','500']]);
+ const e=environment(async()=>new Response(payload));
+ const r=await e.window.fetch('/api/binance?symbol=BTCUSDT&interval=1h');
+ assert.equal(e.window.RadarMarketData.quality(r).state,'reference');
+ const verified=environment(async()=>new Response(payload,{headers:{'x-radar-source':'Kraken Spot','x-radar-quote':'PAIR','x-radar-fallback':'0'}}));
+ const live=await verified.window.fetch('/api/binance?symbol=BTCUSDT&interval=1h');
+ assert.equal(verified.window.RadarMarketData.quality(live).state,'verified');
+ assert.equal(verified.window.RadarMarketData.quality(live).source,'Kraken Spot');
+});

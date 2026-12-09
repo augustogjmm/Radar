@@ -59,7 +59,7 @@ await page.route('**/*',async route=>{
   const u=new URL(route.request().url());
   if(u.origin!==new URL(base).origin)return route.continue();
   if(u.pathname==='/api/fixed-income/curve')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({available:true,source:'BYMA / IAMC fixture',asOf:'2026-12-07',reference:true,basis:'Cierre BYMA 24 h valuado al MEP',bonds:[{ticker:'AL30',tir:13,duration:1.4,ley:'ARG'},{ticker:'GD30',tir:12,duration:1.5,ley:'NY'}]})});
-  if(u.pathname==='/api/binance')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(binancePayload(hourly))});
+  if(u.pathname==='/api/binance')return route.fulfill({status:200,contentType:'application/json',headers:{'x-radar-source':'Kraken Spot','x-radar-quote':'PAIR','x-radar-fallback':'0'},body:JSON.stringify(binancePayload(hourly))});
   if(u.pathname==='/api/yahoo')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(yahooPayload(u.searchParams.get('interval')==='1wk'?daily:hourly))});
   if(u.pathname==='/api/yahoo-batch')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(yahooBatchPayload(u))});
   if(u.pathname==='/api/byma/equities')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(bymaEquitiesFixture)});
